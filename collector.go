@@ -27,6 +27,7 @@ type Config struct {
 	FleetConfig     string // fleet.toml (internal/fleet); the Master window reads it
 	FleetAudit      string // the fleet audit log; default <root>/.fleet/audit.jsonl
 	FleetConfirmTTL time.Duration
+	FrozenState     string // frozen.json (freeze.go); "off" keeps the frozen set in memory
 	NightConfig     string // Night mode's settings (night.go); "" keeps them in memory
 
 	Auth          string
@@ -97,6 +98,7 @@ type RawThread struct {
 	WorktreePath     string   `json:"worktree_path"`
 	Cwd              string   `json:"cwd"`
 	Repo             string   `json:"repo"`
+	AgentName        string   `json:"agent_name"`
 	// The launch: accepted, placed, agent started, brief delivered.
 	PromptPending  bool   `json:"prompt_pending"`
 	LaunchAttempts int    `json:"launch_attempts"`
@@ -216,6 +218,9 @@ type Project struct {
 	EventsSig string `json:"events_sig"`
 
 	Coordinator Coordinator `json:"coordinator"`
+	// Frozen: Dash froze it (freeze.go); nil otherwise. Distinct from a
+	// paused status: a paused project may still run agents.
+	Frozen *FrozenMark `json:"frozen,omitempty"`
 }
 
 type Thread struct {
@@ -290,8 +295,9 @@ type Collector struct {
 	sessionCache map[string]sessionCacheEntry
 	files        map[string]decodedFile // config files, see decoded
 
-	cfg Config
-	rm  readModel // --read-model go
+	cfg    Config
+	rm     readModel    // --read-model go
+	frozen *FrozenStore // frozen projects (freeze.go)
 
 	mu         sync.Mutex
 	projects   map[string]*projectRaw
@@ -346,6 +352,7 @@ type screenHit struct {
 func NewCollector(cfg Config) *Collector {
 	return &Collector{
 		cfg:          cfg,
+		frozen:       NewFrozenStore(cfg.FrozenState),
 		sessionCache: map[string]sessionCacheEntry{},
 		files:        map[string]decodedFile{},
 		projects:     map[string]*projectRaw{},
@@ -1121,6 +1128,7 @@ func (c *Collector) rebuild() {
 		}
 	}
 	c.owners = owners
+	c.frozenMarks(&snap)
 	// Only what changed goes out (stream.go); nothing at all when nothing did.
 	d, changed := c.diffStream(&snap)
 	if changed || c.snap.GeneratedAt == "" {

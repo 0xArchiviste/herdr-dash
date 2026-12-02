@@ -100,6 +100,12 @@ case "$1 $2" in
     sed -i "/\"pane_id\":\"$3\"/d" "$f"
     sed -i -z 's/,\n\]}}/\n]}}/' "$f"
     echo '{"id":"cli:pane:close","result":{"type":"ok"}}' ;;
+  "workspace create"|"tab create")
+    # A new pane for an unfreeze's native resume: a fresh id, logged above.
+    n="fz$$"; [ "$1" = tab ] && n="$4"
+    printf '{"id":"cli:%s:create","result":{"root_pane":{"agent_status":"unknown","pane_id":"%s:p1","tab_id":"%s:t1","workspace_id":"%s"},"type":"%s_created"}}\n' "$1" "$n" "$n" "$n" "$1" ;;
+  "agent start")
+    echo '{"id":"cli:agent:start","result":{"type":"agent_started"}}' ;;
   "pane send-keys"|"pane send-text")
     # STUB_SCREENS/<pane>.onkeys: after a key press the pane shows that file
     # (an agent moving on); the marker is used up.

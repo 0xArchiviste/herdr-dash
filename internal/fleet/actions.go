@@ -15,8 +15,11 @@ package fleet
 // interface natively later, and the plan, the audit and the API stay.
 //
 // There is deliberately no tier-3 op: no merge, resolve, delete, rename,
-// archive, key press, safety or profile change, update, hibernate or sweep
-// --yes. An unknown op is "not a fleet action".
+// archive, key press, safety or profile change, update or sweep --yes. An
+// unknown op is "not a fleet action". Freeze (pause, checkpoint, close the
+// project's panes) and unfreeze are tier 2: always previewed, always
+// confirmed with a typed count, and a working agent is stopped only on an
+// explicit "force".
 
 import (
 	"context"
@@ -49,6 +52,8 @@ var Ops = []OpSpec{
 	{"set", "Set…", 1, true, "Change max_parallel_threads, nudge or mute; the previous value is kept for undo"},
 	{"priority", "Priority…", 1, true, "Turn the priority flag in fleet.toml on or off"},
 	{"sweep", "Sweep (dry run)", 0, false, "List what each project left behind; nothing is removed"},
+	{"freeze", "Freeze…", 2, false, "Pause projects, checkpoint what runs and close their agents to free memory; they stay off across restarts"},
+	{"unfreeze", "Unfreeze…", 2, false, "Resume frozen projects and reopen their coordinators (optionally their threads)"},
 }
 
 func opSpec(op string) (OpSpec, bool) {
@@ -104,6 +109,44 @@ type Target struct {
 	Coordinator Coordinator
 	Settings    map[string]string // current SetKeys values (defaults filled in)
 	SettingsErr string
+	Frozen      bool
+	Freeze      *FreezeFacts // op freeze: what would be stopped
+	Thaw        *ThawFacts   // op unfreeze: what would come back
+}
+
+// FreezePane is one live pane a freeze would close.
+type FreezePane struct {
+	Pane   string `json:"pane"`
+	Kind   string `json:"kind"` // coordinator, thread, leftover
+	Thread string `json:"thread,omitempty"`
+	Agent  string `json:"agent,omitempty"`
+	State  string `json:"state,omitempty"` // Dash's state: working, blocked, idle…
+	RSS    uint64 `json:"rss"`
+}
+
+// FreezeFacts is what a freeze of one project would stop.
+type FreezeFacts struct {
+	Panes []FreezePane
+	// Busy describes agents that are working or waiting on a prompt
+	// ("t-0003 working", "coordinator blocked on a prompt").
+	Busy []string
+	RSS  uint64
+}
+
+// ThawThread is one thread an unfreeze with threads would bring back.
+type ThawThread struct {
+	ID      string
+	Agent   string
+	Session string // native session id; "" falls back to thread restart
+	Resume  bool   // the session can be resumed natively
+}
+
+// ThawFacts is what an unfreeze would do.
+type ThawFacts struct {
+	Paused        bool // herdr-projects says paused: resume first
+	CoordLive     bool // a coordinator pane is live already: no open
+	HasCheckpoint bool
+	Threads       []ThawThread // threads of the checkpoint still open and without a live pane
 }
 
 // UndoSource is a batch's audit, for op undo.
@@ -199,11 +242,43 @@ func Argv(op, slug string, args []string) []string {
 	return nil
 }
 
+var sessionRe = regexp.MustCompile(`^[A-Za-z0-9_-]{8,128}$`)
+
+// ResumeArgs are the agent arguments that resume native session id (the
+// table herdr-projects and Memory Guard use): nil for a kind without one,
+// or an id that is not a plain session id.
+func ResumeArgs(kind, id string) []string {
+	if !sessionRe.MatchString(id) {
+		return nil
+	}
+	switch kind {
+	case "claude":
+		return []string{"--resume", id}
+	case "codex":
+		return []string{"resume", id}
+	}
+	return nil
+}
+
+// gb is b for a preview: GB with one decimal, MB below 100 MB.
+func gb(b uint64) string {
+	if b < 100<<20 {
+		return fmt.Sprintf("%d MB", (b+(1<<19))>>20)
+	}
+	return fmt.Sprintf("%.1f GB", float64(b)/(1<<30))
+}
+
+// MemText is gb for other packages.
+func MemText(b uint64) string { return gb(b) }
+
 // Command is how a step is shown: the herdr-projects command line, or the
 // fleet.toml change.
 func Command(op, slug string, args []string) string {
 	if op == "priority" {
 		return fmt.Sprintf("fleet.toml: projects.%s.priority = %s", slug, args[0])
+	}
+	if op == "freeze" || op == "unfreeze" {
+		return "" // a sequence of commands, built by the step
 	}
 	return "herdr-projects " + strings.Join(Argv(op, slug, args), " ")
 }
@@ -244,6 +319,16 @@ func normalize(req *Request) error {
 			return planErr(400, "priority must be true or false")
 		}
 		req.Value, req.Key = v, ""
+	case "freeze":
+		if req.Value != "" && req.Value != "force" {
+			return planErr(400, "freeze takes no value, or force (stop working agents too)")
+		}
+		req.Key, req.Text = "", ""
+	case "unfreeze":
+		if req.Value != "" && req.Value != "threads" {
+			return planErr(400, "unfreeze takes no value, or threads (bring back the threads that ran)")
+		}
+		req.Key, req.Text = "", ""
 	case "message":
 		t := strings.TrimSpace(req.Text)
 		if t == "" {
@@ -422,6 +507,10 @@ func step(req Request, spec OpSpec, slug string, w World) Step {
 		st.Args = []string{req.Key, req.Value}
 	case "priority":
 		st.Args = []string{req.Value}
+	case "freeze", "unfreeze":
+		if req.Value != "" {
+			st.Args = []string{req.Value}
+		}
 	}
 	st.Verdict = Will
 	st.Command = Command(req.Op, slug, st.Args)
@@ -481,6 +570,9 @@ func step(req Request, spec OpSpec, slug string, w World) Step {
 		st.Change = "active → paused"
 		st.UndoStep = &Undo{Op: "resume", Command: Command("resume", slug, nil)}
 	case "resume":
+		if t.Frozen {
+			return refuse(st, "frozen: unfreeze it instead (a resume alone would leave it marked frozen)")
+		}
 		switch t.Status {
 		case "active":
 			return refuse(st, "not paused")
@@ -515,6 +607,10 @@ func step(req Request, spec OpSpec, slug string, w World) Step {
 		st.UndoStep = &Undo{Op: "priority", Args: []string{cur}, Command: Command("priority", slug, []string{cur})}
 	case "sweep":
 		st.Change = "lists leftovers; removes nothing"
+	case "freeze":
+		return freezeStep(st, t, req.Value == "force")
+	case "unfreeze":
+		return thawStep(st, t, req.Value == "threads")
 	}
 	if st.UndoStep != nil {
 		st.Undo = st.UndoStep.Command
@@ -614,4 +710,111 @@ func changedSince(l AuditLine, w World) string {
 // herdr-projects; the Go manager's will act natively.
 type Actuator interface {
 	Do(ctx context.Context, s Step, text string) (output string, err error)
+}
+
+// freezeStep plans the freeze of one project: pause it, close its panes
+// (threads, leftovers, then coordinators). A working or blocked agent is
+// refused unless force.
+func freezeStep(st Step, t Target, force bool) Step {
+	switch {
+	case t.Frozen:
+		return refuse(st, "already frozen")
+	case t.Status == "archived":
+		return refuse(st, "project is archived")
+	case t.Freeze == nil:
+		return refuse(st, "no pane facts (the read model has not listed it yet)")
+	}
+	f := t.Freeze
+	if len(f.Busy) > 0 && !force {
+		return refuse(st, "%s: a freeze stops these agents; tick \"stop working agents too\" to freeze anyway", strings.Join(f.Busy, ", "))
+	}
+	var cmds []string
+	var change []string
+	if t.Status == "active" {
+		cmds = append(cmds, "herdr-projects pause "+st.Slug)
+		change = append(change, "pauses")
+	} else {
+		change = append(change, "already paused")
+	}
+	n := map[string]int{}
+	for _, k := range []string{"thread", "leftover", "coordinator"} {
+		for _, p := range f.Panes {
+			if p.Kind == k {
+				cmds = append(cmds, "herdr pane close "+p.Pane)
+				n[k]++
+			}
+		}
+	}
+	var what []string
+	if n["coordinator"] > 0 {
+		what = append(what, plural(n["coordinator"], "coordinator", "coordinators"))
+	}
+	if n["thread"] > 0 {
+		what = append(what, plural(n["thread"], "thread", "threads"))
+	}
+	if n["leftover"] > 0 {
+		what = append(what, plural(n["leftover"], "leftover", "leftovers"))
+	}
+	if len(f.Panes) == 0 {
+		change = append(change, "no live pane to close")
+	} else {
+		c := fmt.Sprintf("closes %s (%s)", plural(len(f.Panes), "pane", "panes"), strings.Join(what, ", "))
+		if f.RSS > 0 {
+			c += " · frees ~" + gb(f.RSS)
+		}
+		change = append(change, c)
+	}
+	if len(f.Busy) > 0 {
+		change = append(change, "stops "+plural(len(f.Busy), "agent", "agents")+" working or on a prompt: "+strings.Join(f.Busy, ", "))
+	}
+	change = append(change, "writes a checkpoint first; stays off across restarts")
+	st.Command = strings.Join(cmds, "; ")
+	st.Change = strings.Join(change, "; ")
+	return st
+}
+
+// thawStep plans the unfreeze of one project: resume it and reopen its
+// coordinator; with threads, bring back the checkpoint's threads too.
+func thawStep(st Step, t Target, threads bool) Step {
+	if !t.Frozen {
+		return refuse(st, "not frozen")
+	}
+	h := t.Thaw
+	if h == nil {
+		h = &ThawFacts{Paused: t.Status == "paused"}
+	}
+	var cmds, change []string
+	if h.Paused {
+		cmds = append(cmds, "herdr-projects resume "+st.Slug)
+		change = append(change, "resumes")
+	}
+	if !h.CoordLive {
+		cmds = append(cmds, "herdr-projects open "+st.Slug)
+		change = append(change, "reopens the coordinator (its recorded session when herdr-projects knows it)")
+	} else {
+		change = append(change, "the coordinator is live already")
+	}
+	if threads {
+		switch {
+		case !h.HasCheckpoint:
+			change = append(change, "no checkpoint: no thread to bring back")
+		case len(h.Threads) == 0:
+			change = append(change, "no thread of the checkpoint is waiting to come back")
+		default:
+			var ts []string
+			for _, th := range h.Threads {
+				if th.Resume {
+					ts = append(ts, fmt.Sprintf("%s: resumes %s session %s", th.ID, th.Agent, th.Session))
+					cmds = append(cmds, fmt.Sprintf("herdr agent start … --kind %s -- %s", th.Agent, strings.Join(ResumeArgs(th.Agent, th.Session), " ")))
+				} else {
+					ts = append(ts, th.ID+": thread restart (a fresh agent with its brief; no native session)")
+					cmds = append(cmds, fmt.Sprintf("herdr-projects thread restart %s %s", st.Slug, th.ID))
+				}
+			}
+			change = append(change, strings.Join(ts, " · "))
+		}
+	}
+	st.Command = strings.Join(cmds, "; ")
+	st.Change = strings.Join(change, "; ")
+	return st
 }

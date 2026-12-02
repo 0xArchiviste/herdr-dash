@@ -298,6 +298,7 @@ so the first command does not wait. On Windows it reaches the Dash in WSL at
 | `--fleet-config` | `HERDR_DASH_FLEET_CONFIG` | `$XDG_CONFIG_HOME/herdr-projects/fleet.toml`, else `~/.config/herdr-projects/fleet.toml` (see [Master window](#master-window)) |
 | `--fleet-audit` | `HERDR_DASH_FLEET_AUDIT` | `<root>/.fleet/audit.jsonl`; the bulk actions' audit log |
 | `--fleet-confirm-ttl` | | `2m`; how long a bulk-action preview can be run |
+| `--frozen-state` | `HERDR_DASH_FROZEN_STATE` | `$XDG_CONFIG_HOME/herdr-dash/frozen.json`, else `~/.config/herdr-dash/frozen.json`; frozen projects, checkpoints in `checkpoints/` beside it; `off` keeps them in memory (see [Frozen projects](#frozen-projects)) |
 | `--night-config` | `HERDR_DASH_NIGHT_CONFIG` | `$XDG_CONFIG_HOME/herdr-dash/night.json`, else `~/.config/herdr-dash/night.json` (see [Night mode](#night-mode)) |
 | `--usage` | `HERDR_DASH_USAGE` | `auto`; `off`, or a list like `claude,codex` (see [Usage](#usage)) |
 | `--memex` | `HERDR_DASH_MEMEX` | `off`; `memex` (on `PATH`) or a path turns on transcript search |
@@ -672,10 +673,10 @@ A `fleet.toml` that does not parse turns bulk actions off.
 
 With rows ticked, the action bar offers **Nudge**, **Message…**, **Open
 coordinator**, **Pause**, **Resume**, **Set…** (`max_parallel_threads`,
-`nudge`, `mute`), **Priority…** and **Sweep (dry run)**. Nothing else
+`nudge`, `mute`), **Priority…**, **Sweep (dry run)**, **Freeze…** and
+**Unfreeze…** (see [Frozen projects](#frozen-projects)). Nothing else
 exists: no merge, resolve, delete, rename, archive, key press, safety or
-profile change, update, coordinator stop or hibernation, and sweep never
-removes anything.
+profile change or update, and sweep never removes anything.
 
 Every action first shows a **dry-run plan**: per project the exact
 `herdr-projects` command (or the `fleet.toml` change), what changes, its
@@ -691,8 +692,9 @@ and a fresh plan is shown. Tiers:
 - **Tier 1** (open, pause, resume, set, priority): reversible; each project
   records its undo (the previous value for a setting). **Undo…** on the
   results previews the inverse and refuses projects that changed since.
-- **Tier 2**: any message, more than `batch_without_confirm` projects, or
-  raising `max_parallel_threads`: you type the count back to run it.
+- **Tier 2**: any message, freeze or unfreeze, more than
+  `batch_without_confirm` projects, or raising `max_parallel_threads`: you
+  type the count back to run it.
 
 Steps run one at a time with live per-project results; three failures in a
 row stop the batch (the rest is "not attempted"). Runs pass the same guard
@@ -713,6 +715,49 @@ action with who, when, the command, the preview hash and token, the result
 and the undo; lines older than 90 days are dropped. The actions run through
 an `Actuator` interface (`internal/fleet`): today herdr-projects
 subcommands, later the Go manager natively.
+
+### Frozen projects
+
+Freezing frees the memory of projects you are not working on, and keeps them
+off until you say otherwise. **Freeze…** is in the Master window's action
+bar, on each row (❄) and in the coordinator panel; every path shows the same
+tier-2 preview: per project what will be stopped (coordinator, threads,
+leftovers), the RAM it frees (the System strip's RSS of those panes), and the
+exact commands. A project with an agent working or waiting on a prompt is
+refused unless you tick **Stop working agents too**. A freeze
+
+1. writes a checkpoint (`checkpoints/<slug>-<time>.json` next to the state
+   file): each thread's id, title, profile, pane, folder and native session
+   id (herdr's `agent_session`, the one Memory Guard records), and the
+   coordinators';
+2. pauses the project (`herdr-projects pause`): the ticker skips a paused
+   project entirely, so no open, nudge, routine, auto-resolve or launch;
+3. closes its thread, leftover and coordinator panes (`herdr pane close`).
+   herdr restores only the panes in its session, so closed ones stay closed
+   after a herdr or WSL restart. A pane herdr will close only with its whole
+   worktree group is left open and reported; close it in herdr;
+4. records the project in Dash's state file, `frozen.json`
+   (`--frozen-state`), and writes one audit line.
+
+**Unfreeze…** resumes the project and reopens its coordinator
+(`herdr-projects open`, which resumes its recorded session). Choose
+**Coordinator, and the threads that ran** to also bring back the
+checkpoint's open threads: a native resume (`claude --resume`, `codex
+resume`) in a new pane in the thread's folder where the session id is known,
+else `herdr-projects thread restart` (a fresh agent with its brief). A plain
+**Resume** of a frozen project is refused: unfreeze it instead.
+
+Frozen projects are hidden from the map; **❄ Frozen: hidden/shown** in the
+map's toolbar shows them dimmed with a ❄ above the hub, and the **Frozen
+projects** state filter shows only them. The Master window has a Frozen
+column, a **Frozen** filter and an Attention item when a frozen project has
+live panes again (Dash also logs those at start). **Freeze candidates**
+lists projects with no activity for 14 days (`[freeze] candidate_days` in
+`fleet.toml`) and nothing working or waiting on you, with their RAM:
+suggestions only. The Memory map shows the RAM freed by freezing, an
+estimate taken at freeze time. `herdr-dash --freeze-register a,b` records
+projects you paused and closed by hand (no checkpoint) and exits.
+`GET /api/frozen` lists the frozen set, live-pane warnings and the RAM freed.
 
 ## Night mode
 

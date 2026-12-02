@@ -9,6 +9,8 @@
 .mm-calm { margin: 2px 0; color: var(--bblack); }
 
 .mm-totals { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.mm-frozen { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 2px; color: #9fd3ff; }
+.mm-frozen[hidden] { display: none; }
 .mm-t { white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--white); }
 .mm-t b { color: var(--bblack); font-weight: 600; }
 .mm-t[data-level="warn"] { color: var(--byellow); }

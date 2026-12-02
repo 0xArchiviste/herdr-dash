@@ -46,9 +46,11 @@ type serverOpts struct {
 	addr      string
 	pprofAddr string
 	sttFetch  bool
-	cfg       Config
-	usage     *UsageConfig
-	home      string
+	// freezeRegister: --freeze-register's slugs (freeze.go), then exit.
+	freezeRegister string
+	cfg            Config
+	usage          *UsageConfig
+	home           string
 }
 
 // defineServerFlags registers the server flags on flag.CommandLine.
@@ -93,6 +95,8 @@ func defineServerFlags() *serverOpts {
 	flag.StringVar(&cfg.Memex, "memex", env("HERDR_DASH_MEMEX", "off"), "memex binary for transcript search, e.g. \"memex\" (on PATH), $HERDR_DASH_MEMEX; default off; disabled when not found")
 	flag.DurationVar(&cfg.MemexTimeout, "memex-timeout", 2*time.Second, "time limit of one memex search")
 	flag.IntVar(&cfg.MemexPerMin, "memex-per-min", 30, "memex searches allowed a minute")
+	flag.StringVar(&cfg.FrozenState, "frozen-state", env("HERDR_DASH_FROZEN_STATE", FrozenPath(os.Getenv, home)), "frozen projects (JSON) and their checkpoints (a checkpoints/ folder next to it), $HERDR_DASH_FROZEN_STATE; default $XDG_CONFIG_HOME/herdr-dash/frozen.json; \"off\" keeps them in memory")
+	flag.StringVar(&o.freezeRegister, "freeze-register", "", "record these projects (comma-separated slugs), paused and with their panes closed by hand, as frozen in --frozen-state with no checkpoint, then exit")
 	flag.BoolVar(&o.sttFetch, "stt-fetch", false, "download and verify the local Parakeet TDT v3 model, then exit")
 	flag.StringVar(&o.pprofAddr, "pprof-addr", env("HERDR_DASH_PPROF_ADDR", ""), "serve Go's profiler on this loopback address, e.g. 127.0.0.1:6060, $HERDR_DASH_PPROF_ADDR; default off")
 	o.usage = usageFlags(home)
@@ -326,6 +330,7 @@ func newMux(col *Collector, cfg Config, localSTT ...*STT) *http.ServeMux {
 	fl.register(mux)
 	fa := NewFleetActions(cfg, fl, act)
 	fa.register(mux)
+	go fa.fz.startupCheck(context.Background())
 	NewLeftovers(act, fa.audit).register(mux)
 	NewNight(cfg, col, act, fa.audit).register(mux)
 	mux.HandleFunc("GET /api/system", func(w http.ResponseWriter, r *http.Request) {

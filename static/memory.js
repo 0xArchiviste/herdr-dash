@@ -173,11 +173,13 @@
   const ownerOf = (n) => { for (let x = n; x; x = x.parent) if (x.data.key || x.data.kind === "leftover" || x.data.kind === "dash" || x.data.kind === "voice") return x; return null; };
 
   // ---------------------------------------------------------------- view
+  let frozenEl = null, frozenSig = "", frozenAt = 0;
   let note = null, body = null, map = null, list = null, crumbsEl = null, totalsEl = null, metricEl = null, side = null, tip = null;
   const tiles = new Map(); // id -> div
 
   function scaffold(b) {
     totalsEl = el("div", { class: "mm-totals" });
+    frozenEl = el("div", { id: "mm-frozen", class: "mm-frozen", hidden: true });
     metricEl = el("div", { class: "mm-metric" });
     crumbsEl = el("nav", { class: "mm-crumbs", "aria-label": "Zoom path" });
     map = el("div", { class: "mm-map", role: "group", "aria-label": "Memory treemap" });
@@ -185,7 +187,7 @@
     side = el("aside", { class: "mm-side" });
     const legend = el("div", { class: "mm-legend" }, ...LEGEND.map((k) => el("span", { "data-state": k }, el("i", { style: `background:${COLOR[k]}` }), LABEL[k].split(":")[0])));
     body = el("div", { class: "mm-body" },
-      totalsEl, el("div", { class: "mm-bar2" }, metricEl, crumbsEl),
+      totalsEl, frozenEl, el("div", { class: "mm-bar2" }, metricEl, crumbsEl),
       el("div", { class: "mm-main" }, el("div", { class: "mm-stage" }, map, list), side),
       legend);
     note = el("p", { class: "mm-note", text: "RSS counts a shared page in every process that maps it, so RSS sums overcount (a Node or Python runtime shared by its workers adds up many times). PSS splits each shared page between the processes that share it, so PSS sums add up to what they really hold. Neither counts the page cache or the kernel; the cgroup's memory.current does, and it is what MemoryMax limits." });
@@ -195,6 +197,29 @@
     map.addEventListener("mousemove", onHover);
     map.addEventListener("mouseleave", hideTip);
     new ResizeObserver(() => queue()).observe(map);
+  }
+
+  // RAM freed by freezing projects (GET /api/frozen): an estimate, the RSS
+  // their agents held when they were frozen; frozen projects whose agents
+  // run all the same are named.
+  async function loadFrozen(force) {
+    const sig = JSON.stringify(st().projects.filter((p) => p.frozen).map((p) => [p.slug, p.frozen.live]));
+    if (!frozenEl || (!force && sig === frozenSig && Date.now() - frozenAt < 60_000)) return;
+    frozenSig = sig;
+    frozenAt = Date.now();
+    let j;
+    try { j = await (await fetch("/api/frozen")).json(); } catch { return; }
+    if (!frozenEl) return;
+    const n = j.projects.length;
+    if (!n) { frozenEl.hidden = true; return; }
+    const unmeasured = j.projects.filter((p) => !p.freed_rss).length;
+    frozenEl.hidden = false;
+    frozenEl.replaceChildren(
+      el("span", { class: "mm-t", title: "Frozen projects: paused in herdr-projects, their coordinator and thread agents closed; they stay off across restarts. Freed: the RSS their agents held when frozen (shared pages count twice), an estimate." },
+        el("b", { text: "❄ Frozen:" }), ` ${n} project${n === 1 ? "" : "s"} · ~${bytes(j.freed_rss)} freed (estimate at freeze time)` +
+        (unmeasured ? ` · ${unmeasured} frozen by hand, not measured` : "")),
+      ...j.warnings.map((w) => el("span", { class: "mm-t", "data-level": "warn", title: w.panes.map((x) => `${x.pane} ${x.kind}`).join(", ") },
+        el("b", { text: w.slug }), ` frozen, but ${w.panes.length} pane${w.panes.length === 1 ? "" : "s"} live`)));
   }
 
   function renderTotals() {
@@ -487,6 +512,7 @@
     renderSide();
     draw();
     sync();
+    loadFrozen(true);
   }
 
   const btn = el("button", { id: "mem-open", class: "tbtn", type: "button", title: "Memory map: which projects, threads and processes hold the memory", text: "Memory", onclick: () => open() });
@@ -495,7 +521,7 @@
   // app.js hands over each new snapshot (thread states and titles).
   window.HDMemory = {
     open,
-    state: () => { if (win && head) queue(); },
+    state: () => { if (win) loadFrozen(); if (win && head) queue(); },
     frame: () => ({ head, owners: [...owners.values()], procs: [...procs.values()] }),
   };
   if (window.HDWin?.saved?.().includes("memory")) open();

@@ -37,10 +37,10 @@
   const COORD_RANK = { blocked: 0, waiting: 1, exited: 2, missing: 3, working: 4, idle: 5 };
   const STAGES = [["blocked", "blocked"], ["waiting", "waiting"], ["working", "working"], ["review", "review"], ["landing", "landing"], ["launching", "launching"], ["idle", "idle"]];
   const FILTERS = [["", "All projects"], ["attention", "Needs attention"], ["needs-you", "Needs you"], ["coord-down", "No live coordinator"],
-    ["launches", "Failed or stuck launches"], ["priority", "Priority"]];
+    ["launches", "Failed or stuck launches"], ["priority", "Priority"], ["frozen", "Frozen"], ["candidates", "Freeze candidates"]];
   const COLS = [
     ["name", "Project"], ["coord", "Coordinator"], ["open", "Threads"], ["needs", "Needs you"], ["unacked", "Unacked"],
-    ["launches", "Launches"], ["cpu", "CPU"], ["rss", "RAM"], ["last", "Last activity"],
+    ["launches", "Launches"], ["cpu", "CPU"], ["rss", "RAM"], ["last", "Last activity"], ["frozen", "Frozen"],
   ];
 
   let data = null, win = null, err = "";
@@ -147,13 +147,15 @@
         case "coord-down": return r.coordinator.state === "missing" || r.coordinator.state === "exited";
         case "launches": return launches(r) > 0;
         case "priority": return r.priority;
+        case "frozen": return r.frozen;
+        case "candidates": return (data.candidates || []).some((c) => c.slug === r.slug);
       }
       return true;
     });
     const key = {
       score: (r) => -r.score, name: (r) => r.name.toLowerCase(), coord: (r) => COORD_RANK[r.coordinator.state] ?? 9, open: (r) => -r.open,
       needs: (r) => -r.needs_you, unacked: (r) => -r.unacked, launches: (r) => -launches(r), cpu: (r) => -(r.cpu ?? -1), rss: (r) => -r.rss,
-      last: (r) => -(Date.parse(r.last_activity) || 0),
+      last: (r) => -(Date.parse(r.last_activity) || 0), frozen: (r) => (r.frozen ? -(r.frozen_live || 0) - 1 : 0),
     }[sortKey];
     const order = data.rows.map((r) => r.slug); // the server's triage order breaks ties
     return rows.sort((a, b) => {
@@ -226,7 +228,8 @@
   const badges = (r) => [
     r.priority ? el("span", { class: "fl-prio", title: "Priority project (fleet.toml): display only for now", text: "Priority" }) : null,
     r.mode && r.mode !== "full" ? el("span", { class: "fl-mode", "data-mode": r.mode, title: r.mode === "off" ? "Opted out of bulk actions (fleet.toml)" : "Read-only for bulk actions: reads and nudges only (fleet.toml)", text: r.mode === "off" ? "opted out" : "read-only" }) : null,
-    r.status !== "active" ? el("span", { class: "fl-status", "data-status": r.status, text: r.status }) : null,
+    r.frozen ? el("span", { class: "fl-status fl-frozen-tag", title: "Frozen: paused, its agents closed to save memory; it stays off across restarts", text: "❄ frozen" }) : null,
+    r.status !== "active" && !(r.frozen && r.status === "paused") ? el("span", { class: "fl-status", "data-status": r.status, text: r.status }) : null,
     r.error ? el("span", { class: "fl-err", title: r.error, text: "list error" }) : null,
   ];
   const lastCell = (r) => el("span", { title: r.last_activity || "no activity seen", text: r.last_activity ? ago(r.last_activity) + " ago" : "–" });
@@ -234,6 +237,15 @@
     ? el("span", { class: "fl-launch", title: r.launches.errors.join("; ") || "stuck before the brief", text: [r.launches.failed ? `${r.launches.failed} failed` : "", r.launches.stuck ? `${r.launches.stuck} stuck` : ""].filter(Boolean).join(", ") })
     : el("span", { class: "fl-zero", text: "–" });
   const num = (n, cls) => el("span", { class: n ? cls : "fl-zero", text: n ? String(n) : "–" });
+  // Frozen (freeze.go): since when, a warning when agents run all the same,
+  // and the row's own Freeze / Unfreeze (both previewed, tier 2).
+  const freezeBtn = (r) => ops?.ops?.some((o) => o.op === "freeze") ? el("button", { type: "button", class: "tbtn fl-rowfreeze", "data-op": r.frozen ? "unfreeze" : "freeze",
+    title: r.frozen ? `Unfreeze ${r.name}: resume it and reopen its coordinator (previewed first)` : `Freeze ${r.name}: pause it, checkpoint what runs, close its agents (previewed first)`,
+    onclick: (e) => { e.stopPropagation(); act(r.frozen ? "unfreeze" : "freeze", [r.slug]); } }, r.frozen ? "Unfreeze…" : "❄") : null;
+  const frozenCell = (r) => el("span", { class: "fl-frz" },
+    r.frozen ? el("span", { class: "fl-frozen" + (r.frozen_live ? " fl-bad" : ""), title: (r.frozen_since ? `Frozen ${ago(r.frozen_since)} ago` : "Frozen") + (r.frozen_live ? ` · ${r.frozen_live} live pane(s) all the same` : ""),
+      text: "❄ " + (r.frozen_since ? ago(r.frozen_since) : "") + (r.frozen_live ? ` · ${r.frozen_live} live` : "") }) : null,
+    freezeBtn(r));
   const selBox = (r) => el("input", { type: "checkbox", class: "fl-sel", "aria-label": `Select ${r.name}`, checked: picked.has(r.slug),
     onclick: (e) => { e.stopPropagation(); tick(r.slug, e.target.checked, e.shiftKey); } });
   const nameBtn = (r) => el("button", { type: "button", class: "fl-name", title: `Open ${r.name}'s coordinator`, onclick: (e) => { e.stopPropagation(); openCoord("hub:" + r.slug, e); } },
@@ -268,7 +280,8 @@
         el("td", {}, launchCell(r)),
         el("td", { class: "fl-n" }, cpu(r)),
         el("td", { class: "fl-n" }, bytes(r.rss)),
-        el("td", { class: "fl-n" }, lastCell(r)));
+        el("td", { class: "fl-n" }, lastCell(r)),
+        el("td", { class: "fl-c-frozen" }, frozenCell(r)));
       body.append(tr);
     }
     return el("table", { id: "fl-table", class: "fl-table" }, el("thead", {}, head), body);
@@ -284,7 +297,8 @@
         el("dt", { text: "Unacked" }), el("dd", {}, num(r.unacked, "fl-unacked")),
         el("dt", { text: "Launches" }), el("dd", {}, launchCell(r)),
         el("dt", { text: "CPU · RAM" }), el("dd", { text: `${cpu(r)} · ${bytes(r.rss)}` }),
-        el("dt", { text: "Last activity" }), el("dd", {}, lastCell(r))))));
+        el("dt", { text: "Last activity" }), el("dd", {}, lastCell(r)),
+        el("dt", { text: "Frozen" }), el("dd", {}, frozenCell(r))))));
   }
 
   function attention() {
@@ -296,6 +310,21 @@
           el("span", { class: "fl-akind", "data-kind": a.kind, "aria-hidden": "true" }),
           el("b", { text: a.name }), el("span", { class: "fl-atext", text: a.text }),
           a.since ? el("span", { class: "fl-aage", text: ago(a.since) }) : null))));
+  }
+
+  // Freeze candidates: quiet projects with nothing waiting on the user,
+  // with the memory their agents hold. Suggestions: nothing happens until
+  // the user previews and confirms a freeze.
+  function candidates() {
+    const items = (data?.candidates || []).filter((c) => inFocus(c.slug));
+    if (!items.length) return null;
+    const total = items.reduce((n, c) => n + (c.rss || 0), 0);
+    return el("section", { class: "fl-cands-box", "aria-label": "Freeze candidates" },
+      el("h3", {}, `Freeze candidates (${items.length})`, el("small", { class: "fl-note", text: ` no activity for ${data.candidate_days} days and nothing waiting on you · ${bytes(total)} held` })),
+      el("ul", { id: "fl-cands", class: "fl-queue" }, ...items.map((c) => el("li", { "data-slug": c.slug },
+        el("b", { text: c.name }), el("span", { class: "fl-qwhy", text: `${c.idle_days} d quiet · ${c.open ? plural(c.open, "open thread", "open threads") : "no open thread"} · ${c.agents ? plural(c.agents, "agent", "agents") : "no agent"} · ${bytes(c.rss)}` }),
+        el("button", { type: "button", class: "tbtn fl-freeze", title: `Preview a freeze of ${c.name}`, onclick: () => act("freeze", [c.slug]) }, "Freeze…")))),
+      items.length > 1 ? el("button", { type: "button", id: "fl-cands-pick", class: "tbtn", title: "Tick every candidate, to freeze them in one batch", onclick: () => { for (const c of items) picked.add(c.slug); render(); } }, "Select all candidates") : null);
   }
 
   function render() {
@@ -330,6 +359,7 @@
       tabs(),
       el("section", { class: "fl-top", "aria-label": "Attention" }, el("h3", { text: "Attention" }), attention()),
       queueView(),
+      candidates(),
       el("section", { class: "fl-main", "aria-label": "Fleet" },
         tools, selbar, actionBar(),
         err ? el("p", { class: "fl-error", role: "alert", text: err }) : null,
@@ -420,11 +450,11 @@
   // The dialog: an overlay on the window, so a re-render of the table under
   // it leaves what is typed alone.
   let dlg = null; // { op, targets, node, form, plan, batch, poll }
-  function openDialog(op) {
+  function openDialog(op, only) {
     closeDialog();
     const spec = ops.ops.find((o) => o.op === op);
     const shown = rowsShown().map((r) => r.slug);
-    const targets = [...shown.filter((s) => picked.has(s)), ...[...picked].filter((s) => !shown.includes(s))];
+    const targets = only || [...shown.filter((s) => picked.has(s)), ...[...picked].filter((s) => !shown.includes(s))];
     const node = el("div", { id: "fl-dlg", class: "fl-dlg", role: "dialog", "aria-label": spec.label + " (preview)" });
     dlg = { op, spec, targets, node };
     win.el.append(node);
@@ -460,6 +490,20 @@
       val.oninput = () => { dlg.value = val.value; dlg.plan = null; drawPlan(); };
       dlg.key ||= key.value;
       return el("div", { class: "fl-form fl-row" }, key, el("span", { text: "=" }), val, el("button", { type: "button", id: "fl-preview", class: "tbtn", onclick: doPreview }, "Preview"));
+    }
+    if (op === "freeze") {
+      const force = el("input", { type: "checkbox", id: "fl-force", checked: dlg.value === "force" });
+      force.onchange = () => { dlg.value = force.checked ? "force" : ""; doPreview(); };
+      return el("div", { class: "fl-form" },
+        el("p", { class: "fl-hint", text: "A freeze pauses the project, writes a checkpoint of its threads (ids, profiles, panes, native session ids), then closes its thread and coordinator panes. It stays off across herdr and WSL restarts until you unfreeze it." }),
+        el("label", { class: "fl-hint", title: "Without it, a project with an agent working or waiting on a prompt is refused" }, force, " Stop working agents too (otherwise those projects are refused)"));
+    }
+    if (op === "unfreeze") {
+      const val = el("select", { id: "fl-value", "aria-label": "What comes back" },
+        el("option", { value: "", text: "Reopen the coordinator only", selected: dlg.value !== "threads" }),
+        el("option", { value: "threads", text: "Coordinator, and the threads that ran (native resume where possible, else thread restart)", selected: dlg.value === "threads" }));
+      val.onchange = () => { dlg.value = val.value; doPreview(); };
+      return el("div", { class: "fl-form fl-row" }, val);
     }
     if (op === "priority") {
       const val = el("select", { id: "fl-value", "aria-label": "Priority" }, el("option", { value: "true", text: "Priority on", selected: dlg.value !== "false" }), el("option", { value: "false", text: "Priority off", selected: dlg.value === "false" }));
@@ -651,7 +695,20 @@
   }
 
   // app.js hands over each new snapshot and system frame.
+  // act opens the Master window's dialog for op on slugs (the coordinator
+  // panel's and the candidates' Freeze…): the same preview and typed count.
+  async function act(op, slugs) {
+    if (!win) openWin();
+    else window.HDWin?.restore?.("master");
+    if (!ops) await loadOps();
+    if (!ops?.ops?.some((o) => o.op === op)) return;
+    tab = "fleet";
+    render();
+    openDialog(op, slugs);
+  }
+
   window.HDFleet = {
+    act,
     open: openWin,
     state: () => refresh(0),
     frame: () => refresh(3000),

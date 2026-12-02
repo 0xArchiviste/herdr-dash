@@ -40,6 +40,11 @@ type Project struct {
 	Leftovers      int
 	LeftoverAgents int
 	LeftoverRSS    uint64
+	// Frozen: Dash froze it (paused, its agents closed, kept off across
+	// restarts); FrozenLive counts the live panes it has all the same.
+	Frozen      bool
+	FrozenSince time.Time
+	FrozenLive  int
 }
 
 // Coordinator states, as the table shows them.
@@ -135,6 +140,22 @@ type Row struct {
 	Leftovers     int            `json:"leftovers"` // agents left running by resolved threads, and orphans
 	Score         int            `json:"score"`     // its highest attention score, 0 for none
 	Error         string         `json:"error,omitempty"`
+	Frozen        bool           `json:"frozen"`
+	FrozenSince   string         `json:"frozen_since,omitempty"`
+	FrozenLive    int            `json:"frozen_live,omitempty"` // live panes of a frozen project
+}
+
+// Candidate is a project worth freezing: nothing happened in it for a
+// while and nothing in it waits on the user. A suggestion only.
+type Candidate struct {
+	Slug         string `json:"slug"`
+	Name         string `json:"name"`
+	Status       string `json:"status"`
+	IdleDays     int    `json:"idle_days"`
+	LastActivity string `json:"last_activity"`
+	RSS          uint64 `json:"rss"`
+	Agents       int    `json:"agents"`
+	Open         int    `json:"open"`
 }
 
 // Attention kinds, highest first.
@@ -149,6 +170,7 @@ const (
 	KindCoordExited    = "coordinator-exited"
 	KindReviewPile     = "review-pile"
 	KindLeftovers      = "leftovers"
+	KindFrozenLive     = "frozen-live"
 )
 
 // Base scores. The bands are far enough apart that the priority bonus moves
@@ -160,6 +182,7 @@ var base = map[string]int{
 	KindThreadsBlocked: 850,
 	KindThreadsWaiting: 800,
 	KindLaunchFailed:   700,
+	KindFrozenLive:     720,
 	KindLaunchStuck:    650,
 	KindCoordMissing:   600,
 	KindCoordExited:    550,
@@ -195,17 +218,35 @@ type Table struct {
 	// Leftovers (orphan worktrees, merged branches) need `sweep --dry-run`,
 	// a command per project: not in 1a.
 	Leftovers *int `json:"leftovers"`
+	// Candidates are projects to consider freezing, most memory first;
+	// CandidateDays is the quiet period that makes one.
+	Candidates    []Candidate `json:"candidates"`
+	CandidateDays int         `json:"candidate_days"`
 }
 
 // Build makes the table. It reads nothing but its arguments.
 func Build(projects []Project, usage map[string]Usage, pol Policy, now time.Time) Table {
-	t := Table{GeneratedAt: now.UTC().Format(time.RFC3339), Rows: []Row{}, Attention: []Item{}, Policy: pol}
+	days := pol.FreezeCandidateDays
+	if days <= 0 {
+		days = DefaultFreezeCandidateDays
+	}
+	t := Table{GeneratedAt: now.UTC().Format(time.RFC3339), Rows: []Row{}, Attention: []Item{}, Policy: pol, Candidates: []Candidate{}, CandidateDays: days}
 	for _, p := range projects {
 		row, items := build(p, usage[p.Slug], pol.Priority[p.Slug])
 		row.Mode = pol.Mode(p.Slug)
 		t.Rows = append(t.Rows, row)
 		t.Attention = append(t.Attention, items...)
+		if c, ok := candidate(row, now, days); ok {
+			t.Candidates = append(t.Candidates, c)
+		}
 	}
+	sort.SliceStable(t.Candidates, func(i, j int) bool {
+		a, b := t.Candidates[i], t.Candidates[j]
+		if a.RSS != b.RSS {
+			return a.RSS > b.RSS
+		}
+		return a.IdleDays > b.IdleDays
+	})
 	sort.SliceStable(t.Attention, func(i, j int) bool {
 		a, b := t.Attention[i], t.Attention[j]
 		if a.Score != b.Score {
@@ -243,6 +284,7 @@ func build(p Project, u Usage, prio bool) (Row, []Item) {
 	if r.Coordinator.State == "" {
 		r.Coordinator.State = CoordMissing
 	}
+	r.Frozen, r.FrozenSince, r.FrozenLive = p.Frozen, stamp(p.FrozenSince), p.FrozenLive
 	last := p.Coordinator.LastActivity
 	var oldestUnacked, oldestWaiting, oldestBlocked, oldestFail, oldestStuck time.Time
 	older := func(cur *time.Time, t time.Time) {
@@ -343,9 +385,14 @@ func build(p Project, u Usage, prio bool) (Row, []Item) {
 	if r.Launches.Stuck > 0 {
 		add(KindLaunchStuck, plural(r.Launches.Stuck, "thread", "threads")+" stuck before the brief", hub, oldestStuck, r.Launches.Stuck)
 	}
+	// A frozen project should hold no agent: one that does (herdr restored
+	// it, someone opened it) holds memory the freeze meant to free.
+	if p.Frozen && p.FrozenLive > 0 {
+		add(KindFrozenLive, "Frozen, but "+plural(p.FrozenLive, "live pane", "live panes")+" run again; close them or unfreeze", hub, time.Time{}, p.FrozenLive)
+	}
 	// A project that is not active (paused, archived) needs no coordinator,
 	// nor does one with no open thread.
-	if p.Status == "active" && r.Open > 0 {
+	if p.Status == "active" && r.Open > 0 && !p.Frozen {
 		switch r.Coordinator.State {
 		case CoordMissing:
 			add(KindCoordMissing, "No coordinator; "+plural(r.Open, "open thread", "open threads"), hub, time.Time{}, r.Open)
@@ -374,6 +421,32 @@ func build(p Project, u Usage, prio bool) (Row, []Item) {
 		add(KindLeftovers, text, hub, time.Time{}, p.Leftovers)
 	}
 	return r, items
+}
+
+// DefaultFreezeCandidateDays is how long a project must be quiet before
+// the Master window suggests freezing it.
+const DefaultFreezeCandidateDays = 14
+
+// candidate says whether row is worth freezing: not frozen or archived, no
+// activity for days (a project with no activity seen at all is not judged),
+// nothing working, launching or waiting on the user.
+func candidate(r Row, now time.Time, days int) (Candidate, bool) {
+	if r.Frozen || r.Status == "archived" || r.LastActivity == "" {
+		return Candidate{}, false
+	}
+	last, err := time.Parse(time.RFC3339, r.LastActivity)
+	if err != nil {
+		return Candidate{}, false
+	}
+	idle := now.Sub(last)
+	if idle < time.Duration(days)*24*time.Hour {
+		return Candidate{}, false
+	}
+	if r.NeedsYou > 0 || r.Unacked > 0 || r.Stages.Working > 0 || r.Stages.Launching > 0 ||
+		r.Coordinator.State == CoordWaiting || r.Coordinator.State == CoordBlocked || r.Coordinator.State == CoordWorking {
+		return Candidate{}, false
+	}
+	return Candidate{Slug: r.Slug, Name: r.Name, Status: r.Status, IdleDays: int(idle.Hours() / 24), LastActivity: r.LastActivity, RSS: r.RSS, Agents: r.Agents, Open: r.Open}, true
 }
 
 func plural(n int, one, many string) string {

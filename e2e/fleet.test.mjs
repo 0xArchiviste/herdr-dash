@@ -302,7 +302,7 @@ test("multi-select and copy a summary (M7)", async () => {
   const acts = await page.$$eval(`${W} .fl-selbar button`, (bs) => bs.map((b) => b.id));
   assert.deepEqual(acts.sort(), ["fl-clear", "fl-copy"]);
   const bulk = await page.$$eval(`${W} .fl-actions button`, (bs) => bs.map((b) => b.dataset.op));
-  assert.deepEqual(bulk.sort(), ["message", "nudge", "open", "pause", "priority", "resume", "set", "sweep"]);
+  assert.deepEqual(bulk.sort(), ["freeze", "message", "nudge", "open", "pause", "priority", "resume", "set", "sweep", "unfreeze"]);
   await page.click(`${W} #fl-copy`);
   const text = await page.evaluate(() => navigator.clipboard.readText());
   for (const s of range) assert.ok(text.includes(s), `${s} in the summary`);
