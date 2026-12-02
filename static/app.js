@@ -972,6 +972,9 @@
     // A pop-out page (static/opener.js) shows one window: no graph, no strip.
     if (window.HDOpen?.solo) { window.HDOpen.state(); return; }
     updateEff();
+    // The ❄ toggle shows only while something is frozen (or it is on).
+    const fzb = $("#show-frozen");
+    if (fzb) fzb.hidden = !frozenSet().size && !filters.showFrozen;
     if (resolvedShown()) needResolved();
     const threads = state.threads.filter(visible);
     $("#reset-filters").hidden = !anyFilter();
