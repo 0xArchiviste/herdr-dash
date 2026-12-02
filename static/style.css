@@ -148,6 +148,11 @@ body.dock-bottom #work { flex-direction: column; }
 .labels text.label.off { visibility: hidden; opacity: 0; }
 .node.thread.selected .core { stroke: var(--bwhite); stroke-width: 2.5; }
 .node.hub.selected .core { stroke-width: 5;  }
+/* Frozen projects (freeze.go): shown only on request, dimmed, with a ❄ above the hub. */
+.node.hub.frozen .core, .node.hub.frozen .ring, .node.hub.frozen .count { opacity: .5; }
+.node.hub.frozen .core { stroke-dasharray: 3 3; }
+.node.hub .frozen-badge { font-size: 14px; fill: #9fd3ff; stroke: none; }
+#show-frozen[aria-pressed="true"] { border-color: #5fa8d8; }
 .node.hub.blocked .ring, .node.hub.waiting .ring { stroke-width: 3; }
 .node .ring { fill: none; stroke-width: 2; pointer-events: none; }
 .node.working .ring { stroke: var(--s-working); animation: pulse 1.8s ease-out infinite; transform-box: fill-box; transform-origin: center; }

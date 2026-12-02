@@ -107,6 +107,14 @@ func main() {
 	flag.Parse()
 	a.warmVoice = !*noWarm
 	flag.Visit(func(f *flag.Flag) { a.addrSet = a.addrSet || f.Name == "addr" })
+	if o.freezeRegister != "" {
+		msg, err := registerFrozen(o.cfg.FrozenState, o.freezeRegister, time.Now())
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Println(msg)
+		return
+	}
 	if o.sttFetch {
 		if err := o.fetchSTT(); err != nil {
 			log.Fatal(err)
@@ -153,7 +161,7 @@ func main() {
 			},
 		},
 		Linux: &linux.Options{ProgramName: "herdr-dash", WebviewGpuPolicy: linux.WebviewGpuPolicyOnDemand},
-		Mac: &mac.Options{About: &mac.AboutInfo{Title: desktopTitle, Message: "Progress across herdr projects and threads."}},
+		Mac:   &mac.Options{About: &mac.AboutInfo{Title: desktopTitle, Message: "Progress across herdr projects and threads."}},
 	})
 	if err != nil {
 		log.Fatal(err)

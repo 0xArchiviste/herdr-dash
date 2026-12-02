@@ -93,6 +93,7 @@ type FleetActions struct {
 	audit *fleet.Audit
 	act   fleet.Actuator
 	ttl   time.Duration
+	fz    *Freezer
 
 	mu            sync.Mutex
 	tokens        map[string]*pendingPlan
@@ -115,7 +116,8 @@ func NewFleetActions(cfg Config, f *Fleet, a *Actions) *FleetActions {
 	}
 	fa := &FleetActions{f: f, a: a, cfg: cfg, audit: &fleet.Audit{Path: path}, ttl: ttl,
 		tokens: map[string]*pendingPlan{}, batches: map[string]*batchRun{}, lastBroadcast: map[string]time.Time{}}
-	fa.act = hpActuator{a: a, policy: f.policy}
+	fa.fz = NewFreezer(a)
+	fa.act = hpActuator{a: a, policy: f.policy, fz: fa.fz}
 	f.queued = fa.queued
 	fa.audit.Rotate(time.Now())
 	return fa
@@ -154,6 +156,7 @@ func (fa *FleetActions) register(mux *http.ServeMux) {
 		writeJSON(w, map[string]any{"items": fa.queued()})
 	})
 	mux.HandleFunc("GET /api/fleet/audit", fa.auditList)
+	fa.fz.register(mux)
 	for _, p := range []string{"GET /api/fleet/preview", "GET /api/fleet/apply", "GET /api/fleet/queue/send"} {
 		mux.HandleFunc(p, func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Allow", "POST")
@@ -207,9 +210,15 @@ func (fa *FleetActions) world(req fleet.Request, now time.Time) (fleet.World, er
 		if !want[p.Slug] {
 			continue
 		}
-		t := fleet.Target{Slug: p.Slug, Name: p.Name, Status: p.Status, Coordinator: p.Coordinator}
+		t := fleet.Target{Slug: p.Slug, Name: p.Name, Status: p.Status, Coordinator: p.Coordinator, Frozen: p.Frozen}
 		if t.Name == "" {
 			t.Name = p.Slug
+		}
+		switch req.Op {
+		case "freeze":
+			t.Freeze = fa.fz.facts(p.Slug)
+		case "unfreeze":
+			t.Thaw = fa.fz.thaw(p.Slug, p.Status)
 		}
 		if req.Op == "set" || req.Op == "undo" {
 			t.Settings, t.SettingsErr = fleetSettings(fa.cfg.Root, p.Slug)
@@ -425,7 +434,7 @@ func (fa *FleetActions) execute(b *batchRun, p fleet.Plan, token string) {
 			fa.mu.Lock()
 			fa.recent = append(fa.recent, time.Now())
 			fa.mu.Unlock()
-			out, err := fa.act.Do(context.Background(), s, p.Text)
+			out, err := fa.act.Do(withBatch(context.Background(), b.Batch), s, p.Text)
 			if err != nil {
 				fails++
 				l.Result, l.Error = "failed", failed(err).Error
@@ -578,9 +587,25 @@ func (fa *FleetActions) auditList(w http.ResponseWriter, r *http.Request) {
 type hpActuator struct {
 	a      *Actions
 	policy *fleet.PolicyFile
+	fz     *Freezer
+}
+
+type batchKey struct{}
+
+func withBatch(ctx context.Context, id string) context.Context {
+	return context.WithValue(ctx, batchKey{}, id)
 }
 
 func (h hpActuator) Do(ctx context.Context, s fleet.Step, text string) (string, error) {
+	if s.Op == "freeze" || s.Op == "unfreeze" {
+		h.a.mu.Lock()
+		defer h.a.mu.Unlock()
+		if s.Op == "freeze" {
+			batch, _ := ctx.Value(batchKey{}).(string)
+			return h.fz.freeze(ctx, s, batch)
+		}
+		return h.fz.unfreeze(ctx, s)
+	}
 	if s.Op == "priority" {
 		if len(s.Args) != 1 {
 			return "", errors.New("priority needs true or false")

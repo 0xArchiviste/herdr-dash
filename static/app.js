@@ -104,19 +104,28 @@
   // The Agent filter (agents.js) ANDs with the focus: a thread on the
   // selected agents, a project running one of them.
   const agentOK = (t) => !window.HDAgents || window.HDAgents.match(t);
+  // Frozen projects (freeze.go) are off the map unless the toggle shows
+  // them (dimmed) or the Frozen filter shows only them.
+  let frozenOf = { src: null, set: new Set() };
+  const frozenSet = () => {
+    if (frozenOf.src !== state.projects) frozenOf = { src: state.projects, set: new Set(state.projects.filter((p) => p.frozen).map((p) => p.slug)) };
+    return frozenOf.set;
+  };
+  const frozenOK = (slug) => (filters.state === "frozen" ? frozenSet().has(slug) : !!filters.showFrozen || !frozenSet().has(slug));
   const hubAgentOK = (slug) => !window.HDAgents || window.HDAgents.matchProject(slug);
   const coordAgentOK = (p) => !window.HDAgents || window.HDAgents.matchCoord(p);
   function visible(t) {
-    return inFocus(t.project) && agentOK(t) && matches(t);
+    return inFocus(t.project) && agentOK(t) && frozenOK(t.project) && matches(t);
   }
-  const drawn = (t) => (filters.fade || (inFocus(t.project) && agentOK(t))) && matches(t);
+  const drawn = (t) => (filters.fade || (inFocus(t.project) && agentOK(t))) && frozenOK(t.project) && matches(t);
   // Resolved threads are not in the live stream: they show (and are
   // fetched, once) for the Resolved filter, a time window other than the
   // default "Open threads" (Any time, Last hour…) and a search.
   const resolvedShown = () => filters.state === "resolved" || !!filters.window || !!filters.q;
   function matches(t) {
     if (t.state === "resolved" && !resolvedShown()) return false;
-    if (filters.state === "needs" ? !t.needs_you : filters.state && t.state !== filters.state) return false;
+    if (filters.state === "frozen") { /* the projects decide (frozenOK) */ }
+    else if (filters.state === "needs" ? !t.needs_you : filters.state && t.state !== filters.state) return false;
     if (filters.window && filters.window !== "all" && ageSec(t) > +filters.window) return false;
     if (filters.q && !dash.contentMode) {
       const p = state.projects.find((p) => p.slug === t.project);
@@ -145,6 +154,17 @@
       render();
     });
     $("#fit-graph").before(sm);
+    const fzLabel = () => (filters.showFrozen ? "shown" : "hidden");
+    const fz = el("button", { id: "show-frozen", class: "tbtn", type: "button", "aria-pressed": String(!!filters.showFrozen),
+      title: "Frozen projects (paused, agents closed to save memory): hidden from the map, or shown dimmed" }, "❄ Frozen: ", el("b", { text: fzLabel() }));
+    fz.addEventListener("click", () => {
+      filters.showFrozen = !filters.showFrozen || undefined;
+      saveFilters();
+      fz.setAttribute("aria-pressed", String(!!filters.showFrozen));
+      fz.querySelector("b").textContent = fzLabel();
+      render();
+    });
+    $("#fit-graph").before(fz);
     const bind = (id, key, ev = "change") => {
       const e = $(id);
       if (filters[key]) e.value = filters[key];
@@ -377,7 +397,7 @@
   }
 
   function renderGraph(threads) {
-    const projects = state.projects.filter((p) => filters.fade || (inFocus(p.slug) && hubAgentOK(p.slug)));
+    const projects = state.projects.filter((p) => (filters.fade || (inFocus(p.slug) && hubAgentOK(p.slug))) && frozenOK(p.slug));
     const hubColor = {};
     state.projects.forEach((p) => (hubColor[p.slug] = projColor(p.slug)));
     const want = [];
@@ -421,6 +441,7 @@
         g.filter((d) => !d.hub).append("circle").attr("class", "leftover-ring");
         g.append("circle").attr("class", "core").attr("r", 0);
         g.filter((d) => d.hub).append("text").attr("class", "count").attr("text-anchor", "middle").attr("dy", "0.35em");
+        g.filter((d) => d.hub).append("text").attr("class", "frozen-badge").attr("text-anchor", "middle");
         // Shift+click opens the thread (or coordinator) in a floating window.
         // Ctrl/Cmd/Shift+click on a project adds it to the focus or takes it out.
         g.on("click", (e, d) => {
@@ -441,7 +462,7 @@
       (update) => update,
       (exit) => exit.attr("class", "node leaving").transition().duration(motionMs(400)).style("opacity", 0).remove(),
     );
-    nodeSel.attr("class", (d) => d.hub ? `node hub${d.p.coordinator?.needs_you ? " " + d.p.coordinator.state : ""}${d.p.coordinator?.agent_exited ? " exited" : ""}${d.id === selected ? " selected" : ""}` : `node thread ${d.t.state}${d.t.needs_you && d.t.state !== "review" ? " attn" : ""}${d.t.agent_exited ? " exited" : ""}${d.id === selected ? " selected" : ""}`)
+    nodeSel.attr("class", (d) => d.hub ? `node hub${d.p.frozen ? " frozen" : ""}${d.p.coordinator?.needs_you ? " " + d.p.coordinator.state : ""}${d.p.coordinator?.agent_exited ? " exited" : ""}${d.id === selected ? " selected" : ""}` : `node thread ${d.t.state}${d.t.needs_you && d.t.state !== "review" ? " attn" : ""}${d.t.agent_exited ? " exited" : ""}${d.id === selected ? " selected" : ""}`)
       .style("color", (d) => d.color);
     nodeSel.classed("hit", (d) => dash.hits.has(d.id)).classed("faded", (d) => d.faded);
     marks();
@@ -454,6 +475,7 @@
     nodeSel.select("circle.ring").attr("r", (d) => d.r);
     nodeSel.select("circle.leftover-ring").attr("r", (d) => d.r + 4);
     nodeSel.filter((d) => d.hub).select("text.count").text((d) => d.open || "");
+    nodeSel.filter((d) => d.hub).select("text.frozen-badge").text((d) => (d.p.frozen ? "❄" : "")).attr("dy", (d) => -d.r - 4);
     hlabelSel = hlabelG.selectAll("text.name").data(want.filter((d) => d.hub), (d) => d.id)
       .join((enter) => enter.append("text").attr("class", "name").attr("text-anchor", "middle"))
       .attr("data-key", (d) => d.id)
@@ -509,6 +531,7 @@
     if (d.hub) {
       tip.append(el("div", { class: "tt", text: d.p.name }), el("div", { class: "sub", text: d.p.summary || "no threads" }));
       if (d.p.goal) tip.append(el("div", { text: d.p.goal }));
+      if (d.p.frozen) tip.append(el("div", { class: d.p.frozen.live ? "s-blocked" : "sub", text: `❄ Frozen ${ago(d.p.frozen.since)}` + (d.p.frozen.live ? ` · ${d.p.frozen.live} live pane(s) all the same` : " · no agent running") }));
       const co = d.p.coordinator;
       if (co) tip.append(el("div", { class: "s-" + co.state, text: "Coordinator: " + (COORD[co.state] || co.state) + (co.activity ? " · " + co.activity : "") }));
       const ca = co && window.HDAgents?.ofCoord(d.p);
@@ -1395,9 +1418,12 @@
     }
     const acts = $("#p-actions");
     const only = eff.size === 1 && eff.has(slug), has = eff.has(slug);
-    acts.replaceChildren(
+    acts.replaceChildren(...[
       el("button", { class: "tbtn" + (only ? " on" : ""), "data-act": "filter", text: only ? "Showing only this project" : "Show only this project", onclick: () => { setFocus(only ? [] : [slug]); refreshCoordHeader(); } }),
-      el("button", { class: "tbtn" + (has ? " on" : ""), "data-act": "focus", "aria-pressed": String(has), text: has ? "Remove from focus" : "Add to focus", onclick: () => { toggleFocus(slug); refreshCoordHeader(); } }));
+      el("button", { class: "tbtn" + (has ? " on" : ""), "data-act": "focus", "aria-pressed": String(has), text: has ? "Remove from focus" : "Add to focus", onclick: () => { toggleFocus(slug); refreshCoordHeader(); } }),
+      window.HDFleet?.act ? el("button", { class: "tbtn", "data-act": p.frozen ? "unfreeze" : "freeze",
+        title: p.frozen ? "Resume the project and reopen its coordinator (previewed first)" : "Pause the project, checkpoint what runs and close its agents to free memory (previewed first)",
+        text: p.frozen ? "Unfreeze…" : "❄ Freeze…", onclick: () => window.HDFleet.act(p.frozen ? "unfreeze" : "freeze", [slug]) }) : null].filter(Boolean));
     const st = (d && d.settings) || {};
     const rows = [
       ["Project", slug],

@@ -25,6 +25,9 @@ type Policy struct {
 	Modes   map[string]string `json:"modes"`
 	Limits  Limits            `json:"limits"`
 	Enabled bool              `json:"enabled"` // false: previews only
+	// FreezeCandidateDays ([freeze] candidate_days): how long a project
+	// must be quiet to be suggested for freezing.
+	FreezeCandidateDays int `json:"freeze_candidate_days"`
 }
 
 // Project modes for bulk actions.
@@ -70,6 +73,9 @@ type fileV1 struct {
 	Enabled  *bool                   `toml:"enabled"`
 	Limits   map[string]any          `toml:"limits"`
 	Projects map[string]projectPrefs `toml:"projects"`
+	Freeze   struct {
+		CandidateDays int `toml:"candidate_days"`
+	} `toml:"freeze"`
 }
 
 type projectPrefs struct {
@@ -82,7 +88,7 @@ type projectPrefs struct {
 }
 
 func emptyPolicy(path string) Policy {
-	return Policy{Path: path, Priority: map[string]bool{}, Projects: []string{}, Modes: map[string]string{}, Limits: DefaultLimits, Enabled: true}
+	return Policy{Path: path, Priority: map[string]bool{}, Projects: []string{}, Modes: map[string]string{}, Limits: DefaultLimits, Enabled: true, FreezeCandidateDays: DefaultFreezeCandidateDays}
 }
 
 // Parse reads fleet.toml's bytes.
@@ -104,6 +110,13 @@ func Parse(path string, b []byte) Policy {
 	}
 	if f.Enabled != nil {
 		p.Enabled = *f.Enabled
+	}
+	switch d := f.Freeze.CandidateDays; {
+	case d == 0:
+	case d < 1 || d > 3650:
+		p.Error = "fleet.toml: freeze.candidate_days is not a number of days from 1 to 3650"
+	default:
+		p.FreezeCandidateDays = d
 	}
 	for k, v := range f.Limits {
 		n, ok := v.(int64)

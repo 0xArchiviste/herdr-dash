@@ -122,7 +122,8 @@ after(async () => {
 test("no tier-3 action exists (B1)", async () => {
   const ops = await getJSON("/api/fleet/ops");
   const names = ops.ops.map((o) => o.op).sort();
-  assert.deepEqual(names, ["message", "nudge", "open", "pause", "priority", "resume", "set", "sweep"]);
+  // Freeze and unfreeze (freeze.test.mjs) are tier 2, not tier 3.
+  assert.deepEqual(names, ["freeze", "message", "nudge", "open", "pause", "priority", "resume", "set", "sweep", "unfreeze"]);
   assert.ok(ops.ops.every((o) => [0, 1, 2].includes(o.tier)), JSON.stringify(ops.ops));
   assert.deepEqual(ops.limits, { batch_without_confirm: 5, batch_max: 30, actions_per_minute: 1000, broadcast_cooldown_minutes: 10 });
   assert.deepEqual(ops.set_keys, ["max_parallel_threads", "nudge", "mute"]);
@@ -555,7 +556,7 @@ test("window: preview, typed count, results, undo, audit tab, queue (B10)", asyn
   for (const s of ["cedar-sdk", "yarrow-crm", "kestrel-ml"]) await pick(s);
   // No tier-3 button anywhere in the window.
   const labels = await page.$$eval(`${W} .fl-actions button`, (bs) => bs.map((b) => b.dataset.op));
-  assert.deepEqual(labels.sort(), ["message", "nudge", "open", "pause", "priority", "resume", "set", "sweep"]);
+  assert.deepEqual(labels.sort(), ["freeze", "message", "nudge", "open", "pause", "priority", "resume", "set", "sweep", "unfreeze"]);
   const buttons = (await page.$$eval(`${W} button`, (bs) => bs.map((b) => b.textContent))).join(" ").toLowerCase();
   for (const bad of ["merge", "resolve", "delete", "archive", "hibernate", "keys"]) assert.ok(!buttons.includes(bad), bad);
   await page.click(`${W} .fl-actions button[data-op="pause"]`);

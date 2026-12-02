@@ -81,11 +81,15 @@ func (c collectorFleet) Projects() []fleet.Project {
 		if !ok {
 			st = p.Coordinator.State
 		}
-		out = append(out, fleet.Project{
+		fp := fleet.Project{
 			Slug: p.Slug, Name: p.Name, Status: p.Status, Inbox: p.Inbox, Error: p.Error, Threads: byProject[p.Slug],
 			Leftovers: p.Leftovers, LeftoverAgents: p.LeftoverAgents, LeftoverRSS: rss[p.Slug],
 			Coordinator: fleet.Coordinator{State: st, Activity: p.Coordinator.Activity, LastActivity: parseTime(p.Coordinator.LastActivity), StateSince: parseTime(p.Coordinator.StateSince)},
-		})
+		}
+		if fr := p.Frozen; fr != nil {
+			fp.Frozen, fp.FrozenSince, fp.FrozenLive = true, parseTime(fr.Since), fr.Live
+		}
+		out = append(out, fp)
 	}
 	return out
 }

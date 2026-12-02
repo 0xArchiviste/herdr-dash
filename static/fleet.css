@@ -147,3 +147,15 @@
 .fl-audit td { white-space: normal; vertical-align: top; }
 .fl-audit tbody tr { cursor: default; }
 .fl-form #fl-preview { align-self: flex-start; }
+
+/* Frozen projects (freeze.go) and freeze candidates. */
+.fl-c-frozen { white-space: nowrap; }
+.fl-frz { display: inline-flex; align-items: center; gap: 6px; }
+.fl-frozen { color: #9fd3ff; font-size: 12px; }
+.fl-frozen.fl-bad { color: var(--s-blocked, #ef2f27); font-weight: 700; }
+.fl-rowfreeze { padding: 0 6px; font-size: 11px; opacity: .65; }
+tr:hover .fl-rowfreeze, .fl-rowfreeze:focus-visible { opacity: 1; }
+.fl-cands-box h3 { color: #9fd3ff; }
+.fl-cands-box h3 small { font-weight: 400; }
+#fl-cands-pick { margin-top: 4px; }
+.fl-frozen-tag { background: #1d3a4f; color: #9fd3ff; }

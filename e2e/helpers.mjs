@@ -36,6 +36,9 @@ export function startServer(port, stubLog, extra = [], env = {}) {
     "--session-profiles", join(td, "session-profiles.toml"),
     "--opencode-db", join(td, "opencode.db"),
     "--opencode-config", join(td, "opencode-config"),
+    // Frozen projects in memory unless a test names a file: never the
+    // user's own frozen.json.
+    "--frozen-state", "off",
     ...extra,
   ], {
     // Usage reads real credentials under $HOME: off unless a test turns it on.

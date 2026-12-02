@@ -5,11 +5,13 @@ package main
 import (
 	"context"
 	"flag"
+	"fmt"
 	"log"
 	"net"
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 )
 
 func main() {
@@ -18,6 +20,14 @@ func main() {
 	}
 	o := defineServerFlags()
 	flag.Parse()
+	if o.freezeRegister != "" {
+		msg, err := registerFrozen(o.cfg.FrozenState, o.freezeRegister, time.Now())
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Println(msg)
+		return
+	}
 	if o.sttFetch {
 		if err := o.fetchSTT(); err != nil {
 			log.Fatal(err)
