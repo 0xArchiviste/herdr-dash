@@ -209,9 +209,10 @@ test("write guard, typed patch and revisions (R7)", async () => {
   const unknownProfile = await post(url, "/api/routing", { expected_revision: revision, ops: [{ ...op, candidates: [{ provider: "codex", profile: "nope" }] }] });
   assert.equal(unknownProfile.status, 422);
   assert.equal(unknownProfile.json.fields[0].field, "ops[0].candidates[0].profile");
-  const metered = await post(url, "/api/routing", { expected_revision: revision, ops: [{ ...op, candidates: [{ provider: "refuseless", profile: "codex" }] }] });
-  assert.equal(metered.status, 422);
-  assert.match(metered.json.error, /metered/);
+  // A provider opencode runs is not a harness: it goes through an opencode profile.
+  const notHarness = await post(url, "/api/routing", { expected_revision: revision, ops: [{ ...op, candidates: [{ provider: "refuseless", profile: "codex" }] }] });
+  assert.equal(notHarness.status, 422);
+  assert.match(notHarness.json.error, /opencode profile/);
   const stale = await post(url, "/api/routing", { expected_revision: "sha256:0000000000000000", ops: [op] });
   assert.equal(stale.status, 409);
   assert.equal(stale.json.code, "conflict");

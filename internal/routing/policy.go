@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"math"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -47,9 +48,11 @@ type Provider struct {
 	Agent string `json:"agent"` // the herdr-projects profile agent it runs as
 }
 
-// Providers lists the candidates' allowed providers. Metered providers
-// (RefuseLess, other per-token APIs) are not routable: there is no spend
-// authorisation or trustworthy meter for them yet.
+// Providers are the harnesses a candidate runs on. Any herdr-projects
+// profile of these harnesses is routable, whatever provider it uses: an
+// opencode profile may run a self-hosted, metered (7API, RefuseLess,
+// OpenRouter…) or unknown provider. Billing is shown, not enforced; see
+// Billing and the providers table.
 var Providers = []Provider{{"claude", "Claude", "claude"}, {"codex", "Codex", "codex"}, {"opencode", "opencode", "opencode"}}
 
 func IsMode(id string) bool {
@@ -74,6 +77,8 @@ var (
 	SlugRe    = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,80}$`)
 	ThreadRe  = regexp.MustCompile(`^t-[0-9]{1,6}$`)
 	ProfileRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
+	// ProviderRe is a billing provider id: claude, codex or an opencode provider.
+	ProviderRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 )
 
 // Candidate is one entry of a mode's ordered list.
@@ -109,6 +114,9 @@ type Policy struct {
 	Usage    UsageSettings            `json:"usage"`
 	Global   Scope                    `json:"global"`
 	Projects map[string]*ProjectScope `json:"projects"`
+	// Providers holds per billing provider settings (exclude, billing),
+	// keyed by claude, codex or an opencode provider id.
+	Providers map[string]ProviderSettings `json:"providers"`
 }
 
 // FieldError names a field by its TOML path (e.g. global.modes.coding[1].profile).
@@ -238,7 +246,7 @@ func (v *validator) reserved(field string) {
 }
 
 func (v *validator) policy(m map[string]any) *Policy {
-	p := &Policy{Version: Version, Usage: UsageSettings{DefaultMaxAgeSeconds, DefaultAvoidAtPercent}, Projects: map[string]*ProjectScope{}}
+	p := &Policy{Version: Version, Usage: UsageSettings{DefaultMaxAgeSeconds, DefaultAvoidAtPercent}, Projects: map[string]*ProjectScope{}, Providers: map[string]ProviderSettings{}}
 	ver, ok := m["version"]
 	switch n, isInt := ver.(int64); {
 	case !ok:
@@ -277,11 +285,53 @@ func (v *validator) policy(m map[string]any) *Policy {
 					p.Projects[slug] = v.project(pf, pt)
 				}
 			}
+		case "providers":
+			if t, ok := v.table(f, m[k]); ok {
+				v.providers(f, t, p.Providers)
+			}
 		default:
-			v.err(f, "unknown field; version %d has version, usage, global, projects (and reserved caps)", Version)
+			v.err(f, "unknown field; version %d has version, usage, global, projects, providers (and reserved caps)", Version)
 		}
 	}
 	return p
+}
+
+// providers validates providers.<id>: exclude (bool) and billing (a kind).
+func (v *validator) providers(field string, t map[string]any, out map[string]ProviderSettings) {
+	for _, id := range sortedKeys(t) {
+		pf := join(field, id)
+		if !ProviderRe.MatchString(id) {
+			v.err(pf, "not a provider id (claude, codex or an opencode provider: letters, digits, . _ -)")
+			continue
+		}
+		pt, ok := v.table(pf, t[id])
+		if !ok {
+			continue
+		}
+		var s ProviderSettings
+		for _, k := range sortedKeys(pt) {
+			kf := join(pf, k)
+			switch k {
+			case "exclude":
+				b, ok := pt[k].(bool)
+				if !ok {
+					v.err(kf, "must be true or false")
+					continue
+				}
+				s.Exclude = b
+			case "billing":
+				b, ok := pt[k].(string)
+				if !ok || !slices.Contains(BillingKinds, b) {
+					v.err(kf, "must be one of %s", strings.Join(BillingKinds, ", "))
+					continue
+				}
+				s.Billing = b
+			default:
+				v.err(kf, "unknown field; a provider has exclude and billing")
+			}
+		}
+		out[id] = s
+	}
 }
 
 func number(x any) (float64, bool) {
@@ -434,7 +484,7 @@ func (v *validator) candidates(field string, x any) ([]Candidate, bool) {
 			switch k {
 			case "provider":
 				if _, ok := provider(s); !ok {
-					v.err(kf, "unsupported provider %q: use claude, codex or opencode; metered per-token providers (RefuseLess and the like) are not routable", s)
+					v.err(kf, "unsupported provider %q: use claude, codex or opencode; for a provider opencode runs (7API, RefuseLess, OpenRouter…) add an opencode profile for its model", s)
 					continue
 				}
 				c.Provider = s

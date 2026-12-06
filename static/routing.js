@@ -12,7 +12,11 @@
 // until Save, which sends a typed patch with the revision it started from;
 // a save from a stale tab is refused and offers Reload. "Why this choice?"
 // asks the server which candidate a new thread would get, from the saved
-// policy and current usage. Saving writes the policy only: it never starts,
+// policy and current usage. Any configured profile may be routed to, on any
+// provider: each card shows how it is paid for (self-hosted, subscription,
+// metered, unknown) as information, and the Providers section has an
+// optional per-provider "Exclude from auto-routing" switch (routing.toml
+// providers.<id>.exclude). Saving writes the policy only: it never starts,
 // stops or switches an agent.
 (() => {
   "use strict";
@@ -33,6 +37,7 @@
 
   let st = null; // GET /api/routing
   let edits = {}; // scope key -> { modes: { mode: list | null }, enabled: true | false | null }
+  let provEdits = {}; // billing provider id -> exclude (true | false)
   let scope = { kind: "global", project: "", thread: "" };
   let win = null, status = "", alert = null, focusKey = null, dragging = null, saving = false;
   const pv = { project: "", thread: "", mode: "coding", result: null, error: "" };
@@ -92,9 +97,14 @@
       }
       if ("enabled" in e && e.enabled !== serverEnabled(e.scope)) out.push({ op: "set_enabled", scope: sc, enabled: e.enabled });
     }
+    for (const [provider, ex] of Object.entries(provEdits)) {
+      if (ex !== serverExclude(provider)) out.push({ op: "set_provider", scope: {}, provider, exclude: ex ? true : null });
+    }
     return out;
   }
   const editable = () => st && st.valid && !st.read_only && !st.write_block;
+  const serverExclude = (id) => !!st?.policy?.providers?.[id]?.exclude;
+  const excluded = (id) => (id in provEdits ? provEdits[id] : serverExclude(id));
   // wire is a candidate as the server stores it: unset fields left out.
   function wire({ provider, profile, model, effort, context }) {
     const c = { provider, profile };
@@ -138,19 +148,39 @@
     if (c.model) return c.model;
     return (st?.profiles || []).find((p) => p.name === c.profile)?.model || "";
   }
+  // billingOf is how a candidate is paid for: Claude and Codex by plan; an
+  // opencode profile by the provider its model names ("7api/x" -> 7api),
+  // else by opencode's default model.
+  function billingOf(c) {
+    let id = c.provider;
+    if (c.provider === "opencode") {
+      const u = (st?.providers || []).find((p) => p.id === "opencode")?.usage;
+      const m = modelOf(c) || u?.model || "";
+      id = m.includes("/") ? m.slice(0, m.indexOf("/")) : "";
+    }
+    return (st?.billing || []).find((b) => b.provider === id) || { provider: id, name: id || "opencode's default model", kind: "unknown", source: "none" };
+  }
+  const KIND_LABEL = { "self-hosted": "Self-hosted", subscription: "Subscription", metered: "Metered · paid", unknown: "Billing unknown" };
+  const SOURCE_TEXT = { "routing.toml": "set in routing.toml", "built-in": "a known per-token provider", address: "a local or private address", harness: "a plan subscription", none: "not known" };
+  const money = (b, v) => (b.unit === "USD" ? `$${v.toFixed(2)}` : `${v.toFixed(2)} ${b.unit}`);
+  const balanceText = (b) => `${money(b.balance, b.balance.remaining)}${b.balance.total != null ? ` of ${money(b.balance, b.balance.total)}` : ""} left${b.balance_as_of ? ` · read ${ago(b.balance_as_of)} ago` : ""}`;
   // usage is what the card shows; the server's preview is what decides.
   function usage(c) {
     const u = (st?.providers || []).find((p) => p.id === c.provider)?.usage;
     const set = st?.usage_settings || { max_age_seconds: 900, avoid_at_percent: 90 };
+    const b = billingOf(c);
+    if (b.provider && excluded(b.provider)) return { level: "bad", text: `${b.name} is excluded from auto-routing: skipped` };
+    if (c.provider === "opencode") {
+      // Billing informs; it does not refuse. No meter is allowed.
+      if (b.balance) {
+        if (b.balance.remaining <= 0) return { level: "bad", text: `${b.name} balance is empty: skipped` };
+        return { level: "ok", text: `Balance ${balanceText(b)}` };
+      }
+      const why = u ? b.note || (u.status === "disabled" ? u.reason : "") : "opencode usage not read";
+      return { level: "ok", text: `No usage meter${why ? ` (${why})` : ""}: allowed` };
+    }
     if (!u) return { level: "unknown", text: "Usage unknown: skipped" };
     if (u.status === "disabled") return { level: "unknown", text: `Usage not read${u.reason ? ` (${u.reason})` : ""}: skipped` };
-    if (c.provider === "opencode") {
-      const m = modelOf(c);
-      if (u.metered) return { level: "bad", text: "Metered provider (per-token cost): not allowed" };
-      if (!u.model) return { level: "unknown", text: "No opencode default model: skipped" };
-      if (m && m !== u.model) return { level: "bad", text: `Runs ${m}; only the self-hosted default ${u.model} is allowed` };
-      return { level: "ok", text: `Self-hosted ${u.model} · no quota meter · read ${ago(u.checked_at)} ago` };
-    }
     if (u.status !== "ok") return { level: "unknown", text: `Unavailable${u.reason ? `: ${u.reason}` : ""}: skipped` };
     if (!u.as_of) return { level: "unknown", text: "No observation time: skipped" };
     const age = (Date.now() - Date.parse(u.as_of)) / 1000;
@@ -209,6 +239,7 @@
   function card(c, i, list, mode, canEdit) {
     const u = usage(c);
     const d = describe(c);
+    const bill = billingOf(c);
     const move = (to, key) => {
       const next = list.slice();
       const [x] = next.splice(i, 1);
@@ -235,7 +266,8 @@
       el("div", { class: "rt-main" },
         el("div", { class: "rt-name" },
           el("span", { class: "rt-prov", "data-provider": c.provider, text: PROVIDER_LABEL[c.provider] || c.provider }),
-          el("span", { class: "rt-label", text: d.label })),
+          el("span", { class: "rt-label", text: d.label }),
+          el("span", { class: "rt-bill", "data-kind": bill.kind, title: `${bill.name}: ${KIND_LABEL[bill.kind] || bill.kind} (${SOURCE_TEXT[bill.source] || bill.source}). Shown, not enforced.`, text: KIND_LABEL[bill.kind] || bill.kind })),
         el("div", { class: "rt-raw mono", text: d.raw }),
         settings(c, i, list, mode, canEdit),
         el("div", { class: "rt-usage", "data-level": u.level, text: u.text })),
@@ -553,6 +585,27 @@
     return el("div", { class: "rt-picker" }, ...kids);
   }
 
+  // providersBox: each billing provider, its kind and balance, and the
+  // optional switch that keeps auto-routing off it (default off).
+  function providersBox() {
+    const can = editable();
+    const rows = (st.billing || []).map((b) => {
+      const id = `rt-ex-${b.provider.replace(/[^A-Za-z0-9_-]/g, "_")}`;
+      const box = el("input", { type: "checkbox", id, "data-provider": b.provider, "data-focus": `ex:${b.provider}`, checked: excluded(b.provider), disabled: !can });
+      box.addEventListener("change", () => { provEdits[b.provider] = box.checked; focusKey = `ex:${b.provider}`; render(); });
+      const meter = b.balance ? `Balance ${balanceText(b)}` : b.harness === "opencode" ? "No usage meter" : "Plan usage windows";
+      return el("li", { class: "rt-provider", "data-provider": b.provider },
+        el("span", { class: "rt-prov-name" }, el("strong", { text: b.name }), b.name !== b.provider ? el("span", { class: "mono", text: ` ${b.provider}` }) : null),
+        el("span", { class: "rt-bill", "data-kind": b.kind, title: SOURCE_TEXT[b.source] || b.source, text: KIND_LABEL[b.kind] || b.kind }),
+        el("span", { class: "rt-prov-meter", title: b.note || null, text: meter }),
+        el("label", { class: "rt-prov-ex", for: id }, box, " Exclude from auto-routing"));
+    });
+    return el("section", { class: "rt-providers" },
+      el("h3", { text: "Providers" }),
+      el("p", { class: "rt-hint", text: "Any configured profile may be routed to. Billing is shown, never enforced: metered providers cost money per token. Exclude a provider to keep auto-routing off it." }),
+      el("ul", {}, ...rows));
+  }
+
   function previewBox() {
     const projects = st.projects || [];
     if (!pv.project) pv.project = scope.project || projects[0]?.slug || "";
@@ -642,7 +695,7 @@
     const statusText = pending.length ? `Unsaved changes (${pending.length})` : status || "No unsaved changes";
     const foot = el("div", { class: "rt-foot" },
       el("button", { type: "button", id: "rt-save", class: "tbtn primary", "data-focus": "id:rt-save", text: saving ? "Saving…" : "Save", disabled: !can || !pending.length || saving, onclick: save }),
-      el("button", { type: "button", id: "rt-discard", class: "tbtn", "data-focus": "id:rt-discard", text: "Discard", disabled: !pending.length || saving, onclick: () => { edits = {}; status = "Changes discarded"; alert = null; render(); } }),
+      el("button", { type: "button", id: "rt-discard", class: "tbtn", "data-focus": "id:rt-discard", text: "Discard", disabled: !pending.length || saving, onclick: () => { edits = {}; provEdits = {}; status = "Changes discarded"; alert = null; render(); } }),
       el("span", { id: "rt-status", class: "rt-status", role: "status", "data-dirty": pending.length ? "1" : "0", text: statusText }));
     // replaceChildren would print a null as text: drop the absent parts.
     body.replaceChildren(...[
@@ -652,6 +705,7 @@
       notes.length ? el("ul", { class: "rt-notes" }, ...notes.map((n) => el("li", { text: n }))) : null,
       tabs,
       el("div", { class: "rt-scope", role: "tabpanel" }, scopePicker(), enabledRow(), ...st.modes.map(modeSection)),
+      providersBox(),
       alertBox,
       foot,
       previewBox(),
@@ -684,6 +738,7 @@
       if (r.ok) {
         st = j.state;
         edits = {};
+        provEdits = {};
         status = `Saved · ${st.revision}. No agent was started, stopped or switched.`;
       } else if (r.status === 409 && j.code === "conflict") {
         alert = { text: j.error, reload: true };
@@ -703,6 +758,7 @@
     try {
       await load();
       edits = {};
+      provEdits = {};
       alert = null;
       status = `Reloaded · ${st.revision}`;
     } catch (e) {
@@ -721,6 +777,7 @@
       // A fresh open shows the file as it is now; a draft survives only
       // while the window stays open.
       edits = {};
+      provEdits = {};
       alert = null;
       status = "";
       await load();

@@ -145,6 +145,10 @@ func TestInvalidFiles(t *testing.T) {
 			`projects."Not A Slug"`,
 			"projects.alpha.threads.t-0002.enabled",
 			"projects.alpha.threads.thread-two",
+			"providers.7api.exclude",
+			"providers.7api.billing",
+			"providers.7api.colour",
+			`providers."bad id!"`,
 		}},
 	}
 	for _, c := range cases {
@@ -171,13 +175,37 @@ func TestInvalidFiles(t *testing.T) {
 			}
 		})
 	}
-	// The RefuseLess rejection says why, not only "unsupported".
+	// A provider that is not a harness says where it belongs: an opencode
+	// profile can run any opencode provider, metered ones included.
 	b, _ := os.ReadFile("testdata/bad-fields.toml")
 	_, _, errs := Parse(b)
 	for _, e := range errs {
-		if e.Field == "global.modes.coding[0].provider" && !strings.Contains(e.Message, "metered") {
-			t.Errorf("provider message does not explain metered refusal: %q", e.Message)
+		if e.Field == "global.modes.coding[0].provider" && !strings.Contains(e.Message, "opencode profile") {
+			t.Errorf("provider message does not point to opencode profiles: %q", e.Message)
 		}
+	}
+}
+
+// P7. The providers table: exclude and billing are read per provider id,
+// and a policy without it excludes nothing.
+func TestProviderSettings(t *testing.T) {
+	p, _, errs := Parse([]byte(`version = 1
+[providers.7api]
+exclude = true
+[providers.flatrate]
+billing = "subscription"
+[providers.claude]
+exclude = false
+`))
+	if len(errs) > 0 {
+		t.Fatal(errs)
+	}
+	if !p.Providers["7api"].Exclude || p.Providers["flatrate"].Billing != "subscription" || p.Providers["claude"].Exclude {
+		t.Fatalf("providers: %+v", p.Providers)
+	}
+	p, _, _ = Parse([]byte("version = 1\n"))
+	if len(p.Providers) != 0 {
+		t.Fatalf("no table, no settings: %+v", p.Providers)
 	}
 }
 

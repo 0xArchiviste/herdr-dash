@@ -15,9 +15,13 @@ package routing
 //	    queueing; or a skipped candidate has no reason.
 //	D6. A missing, disabled or invalid policy is routed instead of legacy
 //	    (PROJECT.md thread_profile) or invalid.
-//	D7. opencode: a metered provider (an OpenRouter balance) or a model other
-//	    than the self-hosted default is used; or the self-hosted default is
-//	    refused because it has no quota meter.
+//	D7. opencode: a profile on any provider is refused (a metered one, a
+//	    model other than the default, unknown or unread usage), the list
+//	    order is not kept, or billing is missing or wrong: metered names,
+//	    a local address, a routing.toml override, unknown otherwise; a
+//	    readable balance is not shown, or an empty one is used.
+//	D12. An excluded provider's candidates are not skipped, or the skip has
+//	    no reason; a provider not excluded is skipped.
 //	D8. A profile herdr-projects does not define, or one whose agent is not
 //	    the candidate's provider, is chosen.
 //	D9. A model-scoped Claude window blocks or frees the wrong model.
@@ -70,7 +74,8 @@ func fresh(provider string, used ...float64) Signal {
 }
 
 func selfHosted() Signal {
-	return Signal{Provider: "opencode", Status: "unavailable", Reason: "gpu-box has no balance API", Model: "gpu-box/qwen", CheckedAt: t0}
+	return Signal{Provider: "opencode", Status: "unavailable", Reason: "gpu-box has no balance API", Model: "gpu-box/qwen", CheckedAt: t0,
+		Providers: []OpencodeProvider{{ID: "gpu-box", Name: "gpu-box", Local: true}}}
 }
 
 func input(p *Policy, sig ...Signal) Input {
@@ -187,8 +192,11 @@ func TestExhaustedThenRecovered(t *testing.T) {
 }
 
 func TestNothingQualifiesQueues(t *testing.T) {
-	d := Decide(input(codingPolicy(t), fresh("claude", 99), Signal{Provider: "codex", Status: "disabled", CheckedAt: t0}, Signal{Provider: "opencode", Status: "disabled", CheckedAt: t0}))
-	check(t, d, "queue", "", "near_limit", "unknown", "unknown")
+	// opencode without a meter would qualify; an empty balance does not.
+	broke := Signal{Provider: "opencode", Status: "ok", Model: "router/x", CheckedAt: t0,
+		Providers: []OpencodeProvider{{ID: "router", OpenRouter: true, Balance: &Balance{Remaining: 0, Unit: "USD"}}}}
+	d := Decide(input(codingPolicy(t), fresh("claude", 99), Signal{Provider: "codex", Status: "disabled", CheckedAt: t0}, broke))
+	check(t, d, "queue", "", "near_limit", "unknown", "exhausted")
 	for _, c := range d.Candidates {
 		if c.Status != "skipped" {
 			t.Errorf("%s: status %q", c.Profile, c.Status)
@@ -224,17 +232,20 @@ func TestLegacyAndInvalid(t *testing.T) {
 	}
 }
 
-func TestOpencode(t *testing.T) {
+func TestOpencodeAnyProvider(t *testing.T) {
 	p, _, errs := Parse([]byte(`version = 1
 [global]
 enabled = true
 [[global.modes.crawl]]
 provider = "opencode"
-profile = "opencode"
+profile = "7api-ds"
 [[global.modes.crawl]]
 provider = "opencode"
-profile = "glm53"
+profile = "rl-glm"
 model = "refuseless/glm-5.3"
+[[global.modes.crawl]]
+provider = "opencode"
+profile = "opencode"
 [[global.modes.crawl]]
 provider = "codex"
 profile = "codex"
@@ -244,27 +255,115 @@ profile = "codex"
 	}
 	in := input(p, selfHosted(), fresh("codex", 10))
 	in.Mode = "crawl"
+	in.ProfilesKnown = true
+	in.Profiles = map[string]Profile{
+		"7api-ds": {Name: "7api-ds", Agent: "opencode", Model: "7api/ds-4"},
+		"rl-glm":  {Name: "rl-glm", Agent: "opencode", Model: "refuseless/glm-5"},
+	}
 	d := Decide(in)
-	check(t, d, "select", "opencode", "ok", "model_mismatch", "ok")
-	if !strings.Contains(d.Candidates[0].Reason, "gpu-box/qwen") {
-		t.Errorf("usage must stay visible: %q", d.Candidates[0].Reason)
+	check(t, d, "select", "7api-ds", "ok", "ok", "ok", "ok")
+	kinds := []string{}
+	for _, c := range d.Candidates {
+		kinds = append(kinds, c.Billing.Provider+":"+c.Billing.Kind)
+	}
+	if strings.Join(kinds, " ") != "7api:metered refuseless:metered gpu-box:self-hosted codex:subscription" {
+		t.Errorf("billing: %v", kinds)
+	}
+	for _, want := range []string{"paid: metered provider 7api", "no usage meter"} {
+		if !strings.Contains(d.Candidates[0].Reason, want) || !strings.Contains(d.Reason, want) {
+			t.Errorf("reason lacks %q: %q / %q", want, d.Candidates[0].Reason, d.Reason)
+		}
+	}
+	if !strings.Contains(d.Candidates[2].Reason, "self-hosted") {
+		t.Errorf("self-hosted reason: %q", d.Candidates[2].Reason)
 	}
 
-	metered := selfHosted()
-	metered.Status, metered.Metered, metered.AsOf, metered.Reason = "ok", true, at(-time.Minute), ""
-	in.Signals["opencode"] = metered
-	check(t, Decide(in), "select", "codex", "metered", "metered", "ok")
-
+	// Unread or stale opencode usage does not block: no meter, allowed.
 	old := selfHosted()
 	old.CheckedAt = t0.Add(-time.Hour)
 	in.Signals["opencode"] = old
-	check(t, Decide(in), "select", "codex", "stale")
+	check(t, Decide(in), "select", "7api-ds", "ok")
+	delete(in.Signals, "opencode")
+	check(t, Decide(in), "select", "7api-ds", "ok", "ok", "ok")
+	in.Signals["opencode"] = Signal{Provider: "opencode", Status: "disabled", Reason: "no opencode config", CheckedAt: t0}
+	d = Decide(in)
+	check(t, d, "select", "7api-ds", "ok", "ok", "ok")
+	if d.Candidates[2].Billing.Kind != "unknown" || !strings.Contains(d.Candidates[2].Reason, "no usage meter") {
+		t.Errorf("default model unknown: %+v", d.Candidates[2])
+	}
 
-	noModel := selfHosted()
-	noModel.Model = ""
-	in.Signals["opencode"] = noModel
-	check(t, Decide(in), "select", "codex", "unknown")
+	// A readable balance is shown; an empty one is skipped.
+	rich := selfHosted()
+	rich.Providers = []OpencodeProvider{{ID: "7api", Name: "7API", Balance: &Balance{Remaining: 4.5, Total: ptrF(10), Unit: "USD"}, BalanceAsOf: at(-time.Minute)}}
+	in.Signals["opencode"] = rich
+	d = Decide(in)
+	if !strings.Contains(d.Candidates[0].Reason, "$4.50") || d.Candidates[0].Billing.Balance == nil {
+		t.Errorf("balance not shown: %q", d.Candidates[0].Reason)
+	}
+	rich.Providers[0].Balance = &Balance{Remaining: 0, Unit: "USD"}
+	check(t, Decide(in), "select", "rl-glm", "exhausted", "ok")
 }
+
+func TestBillingKinds(t *testing.T) {
+	cases := []struct {
+		harness, id string
+		info        *OpencodeProvider
+		set         ProviderSettings
+		kind, src   string
+	}{
+		{"claude", "claude", nil, ProviderSettings{}, "subscription", "harness"},
+		{"codex", "codex", nil, ProviderSettings{}, "subscription", "harness"},
+		{"opencode", "refuseless", nil, ProviderSettings{}, "metered", "built-in"},
+		{"opencode", "7api", nil, ProviderSettings{}, "metered", "built-in"},
+		{"opencode", "openrouter", nil, ProviderSettings{}, "metered", "built-in"},
+		{"opencode", "router", &OpencodeProvider{ID: "router", OpenRouter: true}, ProviderSettings{}, "metered", "built-in"},
+		{"opencode", "box", &OpencodeProvider{ID: "box", Local: true}, ProviderSettings{}, "self-hosted", "address"},
+		{"opencode", "mystery", &OpencodeProvider{ID: "mystery"}, ProviderSettings{}, "unknown", "none"},
+		{"opencode", "7api", nil, ProviderSettings{Billing: "subscription"}, "subscription", "routing.toml"},
+		{"opencode", "box", &OpencodeProvider{ID: "box", Local: true}, ProviderSettings{Billing: "metered"}, "metered", "routing.toml"},
+	}
+	for _, c := range cases {
+		b := ClassifyBilling(c.harness, c.id, c.info, c.set)
+		if b.Kind != c.kind || b.Source != c.src {
+			t.Errorf("%s/%s: %s from %s, want %s from %s", c.harness, c.id, b.Kind, b.Source, c.kind, c.src)
+		}
+	}
+}
+
+func TestExcludeProvider(t *testing.T) {
+	p, _, errs := Parse([]byte(`version = 1
+[global]
+enabled = true
+[[global.modes.coding]]
+provider = "opencode"
+profile = "7api-ds"
+[[global.modes.coding]]
+provider = "claude"
+profile = "claude"
+[[global.modes.coding]]
+provider = "opencode"
+profile = "opencode"
+[providers.7api]
+exclude = true
+[providers.claude]
+exclude = true
+[providers.gpu-box]
+exclude = false
+`))
+	if len(errs) > 0 {
+		t.Fatal(errs)
+	}
+	in := input(p, selfHosted(), fresh("claude", 10))
+	in.ProfilesKnown = true
+	in.Profiles = map[string]Profile{"7api-ds": {Name: "7api-ds", Agent: "opencode", Model: "7api/ds-4"}}
+	d := Decide(in)
+	check(t, d, "select", "opencode", "excluded", "excluded", "ok")
+	if !strings.Contains(d.Candidates[0].Reason, "excluded from auto-routing") || !d.Candidates[0].Billing.Exclude {
+		t.Errorf("exclude reason: %+v", d.Candidates[0])
+	}
+}
+
+func ptrF(f float64) *float64 { return &f }
 
 func TestProfileCatalog(t *testing.T) {
 	p, _, _ := Parse([]byte(`version = 1

@@ -13,8 +13,10 @@ avoid_at_percent = 90    # a window at or over this is exhausted: skipped
 enabled = false          # projects can opt in on their own (see below)
 
 # Modes: planning, coding, crawl (crawl + summary). Each is an ordered list;
-# the first candidate with fresh, known usage under the limit is chosen,
-# unknown or stale usage skips to the next, none qualifying means "queue".
+# the first candidate that qualifies is chosen: Claude and Codex need fresh,
+# known usage under the limit (unknown or stale skips to the next); opencode
+# profiles qualify on any provider, with or without a usage meter. None
+# qualifying means "queue".
 [[global.modes.planning]]
 provider = "codex"
 profile = "astra"
@@ -34,8 +36,23 @@ provider = "codex"
 profile = "codex"
 
 [[global.modes.crawl]]
-provider = "opencode"    # only the self-hosted opencode default model;
-profile = "opencode"     # a metered opencode provider is never used
+provider = "opencode"    # opencode's default model
+profile = "opencode"
+
+[[global.modes.crawl]]
+provider = "opencode"    # any opencode profile, on any provider: this one
+profile = "my-metered"   # runs e.g. some-api/model-x, billed per token.
+                         # Billing is shown in the preview, not enforced.
+
+# Optional, per billing provider (claude, codex or an opencode provider id,
+# the part of the model id before "/"):
+#   exclude = true    keeps auto-routing off every candidate of it
+#                     (the Routing window's "Exclude from auto-routing")
+#   billing = "..."   self-hosted, subscription, metered or unknown,
+#                     when the detected kind is wrong
+[providers.some-api]
+exclude = false
+billing = "metered"
 
 # A project overrides whole lists (they never merge) and can opt in.
 [projects.example-project]

@@ -849,10 +849,25 @@ agent. Saving writes `routing.toml` and nothing else.
   reading (newer than `usage.max_age_seconds`, default 900, not past its
   reset or expiry) with every window under `usage.avoid_at_percent`
   (default 90). Unknown or stale usage skips to the next candidate; if none
-  qualifies the thread would queue. opencode qualifies only as its
-  self-hosted default model: a metered provider (OpenRouter) or another
-  model is refused. Metered per-token providers (RefuseLess and the like)
-  are not valid providers at all.
+  qualifies the thread would queue. Any configured herdr-projects profile
+  may be a candidate, for any harness and provider: an opencode profile can
+  run a self-hosted model or a metered one (7API, RefuseLess, OpenRouter…).
+  opencode has no plan windows, so no meter is not a reason to skip: it is
+  allowed with a note. Where a balance can be read (an OpenRouter-style
+  `/credits`), it is shown, and an empty balance skips the candidate.
+- **Billing is shown, not enforced.** Every card, the Providers list and
+  each preview reason say how a candidate is paid for: **self-hosted**,
+  **subscription** (Claude and Codex plans), **metered** (paid per token;
+  the reason reads "paid: metered provider …") or **unknown**. For opencode
+  the provider is the first part of the model id (`7api/…` → `7api`); its
+  kind comes from `providers.<id>.billing` in `routing.toml`, else a short
+  built-in list of per-token services (OpenRouter, RefuseLess, 7API), else a
+  local or private base URL in the opencode config (self-hosted), else
+  unknown. Addresses and keys stay on the server.
+- **Exclude from auto-routing** (Providers section, default off) skips every
+  candidate of one provider, with a reason. It is stored as
+  `providers.<id>.exclude = true` in `routing.toml`; clearing it removes the
+  key.
 - **Not enforced**: Claude and Codex internal subagents; only helpers herdr
   launches will be routed. Caps are reserved (`caps` tables are kept and
   reported, not enforced).

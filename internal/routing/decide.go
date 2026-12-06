@@ -20,19 +20,20 @@ type Window struct {
 
 // Signal is one provider's usage as Dash last read it. Status is ok,
 // unavailable or disabled. For opencode, Model is the configured default
-// model and Metered says its provider bills per token.
+// model and Providers the providers its config names, with a balance when
+// one can be read.
 type Signal struct {
-	Provider   string     `json:"provider"`
-	Status     string     `json:"status"`
-	Reason     string     `json:"reason,omitempty"`
-	Plan       string     `json:"plan,omitempty"`
-	Model      string     `json:"model,omitempty"`
-	AsOf       *time.Time `json:"as_of,omitempty"`
-	ValidUntil *time.Time `json:"valid_until,omitempty"`
-	CheckedAt  time.Time  `json:"checked_at"`
-	Stale      bool       `json:"stale,omitempty"`
-	Metered    bool       `json:"metered,omitempty"`
-	Windows    []Window   `json:"windows"`
+	Provider   string             `json:"provider"`
+	Status     string             `json:"status"`
+	Reason     string             `json:"reason,omitempty"`
+	Plan       string             `json:"plan,omitempty"`
+	Model      string             `json:"model,omitempty"`
+	AsOf       *time.Time         `json:"as_of,omitempty"`
+	ValidUntil *time.Time         `json:"valid_until,omitempty"`
+	CheckedAt  time.Time          `json:"checked_at"`
+	Stale      bool               `json:"stale,omitempty"`
+	Windows    []Window           `json:"windows"`
+	Providers  []OpencodeProvider `json:"providers,omitempty"`
 }
 
 // Profile is a herdr-projects profile as its config defines it.
@@ -68,6 +69,7 @@ type Verdict struct {
 	Reason      string     `json:"reason"`
 	AsOf        *time.Time `json:"as_of,omitempty"`
 	UsedPercent *float64   `json:"used_percent,omitempty"` // worst applicable window
+	Billing     Billing    `json:"billing"`                // how it is paid for: information, not a refusal
 }
 
 // Decision answers "which candidate would a new <mode> thread in <project>
@@ -177,6 +179,13 @@ func (in Input) verdict(c Candidate, u UsageSettings) Verdict {
 		}
 	}
 	s, ok := in.Signals[c.Provider]
+	v.Billing = in.billing(c.Provider, model, s)
+	if b := v.Billing; b.Exclude {
+		return no("excluded", "%s is excluded from auto-routing (routing.toml providers.%s.exclude)", b.Name, key(b.Provider))
+	}
+	if c.Provider == "opencode" {
+		return in.opencode(v, model, s, ok)
+	}
 	if !ok {
 		return no("unknown", "no %s usage reading: unknown usage is skipped", prov.Label)
 	}
@@ -184,21 +193,6 @@ func (in Input) verdict(c Candidate, u UsageSettings) Verdict {
 		return no("unknown", "%s usage is not read here%s: unknown usage is skipped", prov.Label, paren(s.Reason))
 	}
 	maxAge := time.Duration(u.MaxAgeSeconds) * time.Second
-	if c.Provider == "opencode" {
-		switch {
-		case s.Metered:
-			return no("metered", "opencode's provider bills per token%s: paid fallback is not allowed", paren(s.Model))
-		case s.Model == "":
-			return no("unknown", "no opencode default model is configured%s", paren(s.Reason))
-		case s.CheckedAt.IsZero() || in.Now.Sub(s.CheckedAt) > maxAge:
-			return no("stale", "opencode config last read %s ago (limit %s)", ago(in.Now.Sub(s.CheckedAt)), ago(maxAge))
-		case model != "" && model != s.Model:
-			return no("model_mismatch", "runs %s; only the self-hosted default %s is allowed", model, s.Model)
-		}
-		v.Code = "ok"
-		v.Reason = fmt.Sprintf("self-hosted default %s: no per-token cost, no quota meter (config read %s ago)", s.Model, ago(in.Now.Sub(s.CheckedAt)))
-		return v
-	}
 	if s.Status != "ok" {
 		return no("unknown", "%s usage unavailable%s: unknown usage is skipped", prov.Label, paren(s.Reason))
 	}
@@ -241,6 +235,41 @@ func (in Input) verdict(c Candidate, u UsageSettings) Verdict {
 	}
 	v.Code = "ok"
 	v.Reason = fmt.Sprintf("%s used: %s (observed %s ago)", prov.Label, strings.Join(parts, ", "), ago(age))
+	return v
+}
+
+// opencode: any configured provider may be used. Billing is reported, not
+// enforced; a provider without a meter is allowed with a note, and only a
+// readable balance that is empty skips the candidate.
+func (in Input) opencode(v Verdict, model string, s Signal, read bool) Verdict {
+	b := v.Billing
+	runs := model
+	if runs == "" {
+		runs = s.Model
+	}
+	if runs != "" {
+		runs = " (runs " + runs + ")"
+	}
+	if bal := b.Balance; bal != nil {
+		when := ""
+		if b.BalanceAsOf != nil {
+			when = fmt.Sprintf(", read %s ago", ago(in.Now.Sub(*b.BalanceAsOf)))
+		}
+		if bal.Remaining <= 0 {
+			v.Code, v.Reason = "exhausted", fmt.Sprintf("%s balance is empty (%s%s)%s", b.Name, bal.Money(bal.Remaining), when, runs)
+			return v
+		}
+		v.Code, v.Reason = "ok", fmt.Sprintf("%s; balance %s%s%s", b.label(), bal.text(), when, runs)
+		return v
+	}
+	why := b.Note
+	switch {
+	case !read:
+		why = "opencode usage not read"
+	case s.Status == "disabled" && b.Provider == "":
+		why = s.Reason
+	}
+	v.Code, v.Reason = "ok", fmt.Sprintf("%s; no usage meter%s, allowed%s", b.label(), paren(why), runs)
 	return v
 }
 

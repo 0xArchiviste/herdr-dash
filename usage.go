@@ -12,6 +12,9 @@ package main
 //   - codex: the last rate_limits event in the newest Codex session file.
 //   - opencode: the configured model's provider; OpenRouter's /credits when
 //     that is the provider, "unavailable" for providers without a balance API.
+//     It also lists every provider the opencode config names (local or not,
+//     OpenRouter or not, a balance where one can be read) for routing's
+//     billing labels; base URLs and keys never leave the server.
 //
 // Nothing runs until the page asks (GET /api/usage); answers are cached per
 // source, network answers for longer, and one read per source runs at a time.
@@ -29,6 +32,7 @@ import (
 	"io"
 	"log"
 	"math"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -39,6 +43,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/0xArchiviste/herdr-dash/internal/routing"
 )
 
 const (
@@ -122,9 +128,12 @@ type UsageSource struct {
 	Stale      bool          `json:"stale"`
 	Windows    []UsageWindow `json:"windows"`
 	Balance    *UsageBalance `json:"balance"`
-	// Metered: the provider bills per token (opencode on OpenRouter). Routing
-	// never treats such a source as a free fallback.
+	// Metered: the default model's provider bills per token (opencode on
+	// OpenRouter).
 	Metered bool `json:"metered,omitempty"`
+	// Providers: for opencode, every provider its config names, with a
+	// balance where one can be read (routing's billing labels).
+	Providers []routing.OpencodeProvider `json:"providers,omitempty"`
 }
 
 type Usage struct {
@@ -631,11 +640,14 @@ func (c *codexUsage) read(ctx context.Context) UsageSource {
 // ---------------------------------------------------------------- opencode
 
 type opencodeUsage struct {
-	u      *Usage
-	mu     sync.Mutex
-	netAt  time.Time
-	netKey string // which provider/base the cached answer is for
-	net    UsageSource
+	u    *Usage
+	mu   sync.Mutex
+	nets map[string]netAnswer // balance answers by base URL
+}
+
+type netAnswer struct {
+	at  time.Time
+	src UsageSource
 }
 
 type opencodeProvider struct {
@@ -753,64 +765,141 @@ func (o *opencodeUsage) read(ctx context.Context) UsageSource {
 	if !ok {
 		return UsageSource{Status: "disabled", Reason: "no opencode config"}
 	}
+	var providers map[string]opencodeProvider
+	json.Unmarshal(cfg["provider"], &providers)
+	// Every provider the config names, for routing's billing labels: an
+	// opencode profile may run any of them. Addresses and keys stay here.
+	ids := make([]string, 0, len(providers))
+	for id := range providers {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	var list []routing.OpencodeProvider
+	for _, id := range ids {
+		p := providers[id]
+		op := routing.OpencodeProvider{ID: id, Name: p.Name}
+		if op.Name == "" {
+			op.Name = id
+		}
+		host := ""
+		if u, err := url.Parse(strings.TrimRight(p.Options.BaseURL, "/")); err == nil {
+			host = u.Hostname()
+		}
+		op.OpenRouter = isOpenRouter(id, host)
+		op.Local = !op.OpenRouter && localHost(host)
+		if op.OpenRouter {
+			b := o.balance(ctx, id, p, cfgPath)
+			switch {
+			case b.Status == "ok" && b.Balance != nil:
+				op.Balance = &routing.Balance{Remaining: b.Balance.Remaining, Total: b.Balance.Total, Unit: b.Balance.Unit}
+				op.BalanceAsOf = b.AsOf
+			default:
+				op.Note = "balance unavailable: " + b.Reason
+			}
+		} else {
+			op.Note = op.Name + " has no balance API"
+		}
+		list = append(list, op)
+	}
+
 	var model string
 	json.Unmarshal(cfg["model"], &model)
 	if model == "" {
-		return unavailable("no model set in the opencode config")
+		s := unavailable("no model set in the opencode config")
+		s.Providers = list
+		return s
 	}
 	id, _, _ := strings.Cut(model, "/")
-	var providers map[string]opencodeProvider
-	json.Unmarshal(cfg["provider"], &providers)
 	p := providers[id]
 	name := p.Name
 	if name == "" {
 		name = id
 	}
-	base := strings.TrimRight(p.Options.BaseURL, "/")
 	host := ""
-	if u, err := url.Parse(base); err == nil {
+	if u, err := url.Parse(strings.TrimRight(p.Options.BaseURL, "/")); err == nil {
 		host = u.Hostname()
 	}
-	isOpenRouter := id == "openrouter" || host == "openrouter.ai" || strings.HasSuffix(host, ".openrouter.ai")
-	if !isOpenRouter {
-		s := unavailable(name + " has no balance API")
-		s.Plan = model
-		return s
+	var s UsageSource
+	if isOpenRouter(id, host) {
+		s = o.balance(ctx, id, p, cfgPath)
+		s.Metered = true
+	} else {
+		s = unavailable(name + " has no balance API")
 	}
+	s.Plan, s.Providers = model, list
+	return s
+}
+
+func isOpenRouter(id, host string) bool {
+	return id == "openrouter" || host == "openrouter.ai" || strings.HasSuffix(host, ".openrouter.ai")
+}
+
+// localHost says a base URL host is this machine or a private network:
+// loopback, private, link-local or CGNAT (tailnet) addresses, a bare host
+// name, or a local-only domain. Such a provider counts as self-hosted.
+func localHost(host string) bool {
+	if host == "" {
+		return false
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || cgnat.Contains(ip)
+	}
+	h := strings.ToLower(strings.TrimSuffix(host, "."))
+	if h == "localhost" || !strings.Contains(h, ".") {
+		return true
+	}
+	for _, suf := range []string{".localhost", ".local", ".internal", ".lan", ".home.arpa", ".ts.net"} {
+		if strings.HasSuffix(h, suf) {
+			return true
+		}
+	}
+	return false
+}
+
+var cgnat = &net.IPNet{IP: net.IPv4(100, 64, 0, 0), Mask: net.CIDRMask(10, 32)}
+
+// balance reads an OpenRouter-style /credits for provider id, cached per
+// base URL for NetEvery.
+func (o *opencodeUsage) balance(ctx context.Context, id string, p opencodeProvider, cfgPath string) UsageSource {
+	name := p.Name
+	if name == "" {
+		name = id
+	}
+	base := strings.TrimRight(p.Options.BaseURL, "/")
 	if base == "" {
 		base = "https://openrouter.ai/api/v1"
 	}
 	key := o.key(id, p.Options.APIKey, cfgPath)
 	if key == "" {
-		s := unavailable("no API key found for " + name)
-		s.Plan, s.Metered = model, true
-		return s
+		return unavailable("no API key found for " + name)
 	}
-
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	if o.netKey != base || o.netAt.IsZero() || time.Since(o.netAt) >= o.u.cfg.NetEvery {
-		var r struct {
-			Data struct {
-				TotalCredits *float64 `json:"total_credits"`
-				TotalUsage   *float64 `json:"total_usage"`
-			} `json:"data"`
-		}
-		err := o.u.fetchJSON(ctx, base+"/credits", key, nil, &r)
-		switch {
-		case err != nil:
-			log.Printf("usage: opencode: %s: %v", name, err)
-			o.net = unavailable(err.Error())
-		case r.Data.TotalCredits == nil || r.Data.TotalUsage == nil:
-			o.net = unavailable("unexpected answer")
-		default:
-			total := *r.Data.TotalCredits
-			rem := math.Round((total-*r.Data.TotalUsage)*100) / 100
-			o.net = UsageSource{Status: "ok", AsOf: ptrTime(time.Now()), Balance: &UsageBalance{Remaining: rem, Total: &total, Unit: "USD"}}
-		}
-		o.netAt, o.netKey = time.Now(), base
+	if c, ok := o.nets[base]; ok && time.Since(c.at) < o.u.cfg.NetEvery {
+		return c.src
 	}
-	s := o.net
-	s.Plan, s.Metered = model, true
-	return s
+	var r struct {
+		Data struct {
+			TotalCredits *float64 `json:"total_credits"`
+			TotalUsage   *float64 `json:"total_usage"`
+		} `json:"data"`
+	}
+	var src UsageSource
+	err := o.u.fetchJSON(ctx, base+"/credits", key, nil, &r)
+	switch {
+	case err != nil:
+		log.Printf("usage: opencode: %s: %v", name, err)
+		src = unavailable(err.Error())
+	case r.Data.TotalCredits == nil || r.Data.TotalUsage == nil:
+		src = unavailable("unexpected answer")
+	default:
+		total := *r.Data.TotalCredits
+		rem := math.Round((total-*r.Data.TotalUsage)*100) / 100
+		src = UsageSource{Status: "ok", AsOf: ptrTime(time.Now()), Balance: &UsageBalance{Remaining: rem, Total: &total, Unit: "USD"}}
+	}
+	if o.nets == nil {
+		o.nets = map[string]netAnswer{}
+	}
+	o.nets[base] = netAnswer{time.Now(), src}
+	return src
 }
