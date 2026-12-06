@@ -90,7 +90,10 @@ type routingState struct {
 	Projects      []routingProject      `json:"projects"`
 	Enforcement   map[string]string     `json:"enforcement"`
 	Usage         routing.UsageSettings `json:"usage_settings"`
-	GeneratedAt   time.Time             `json:"generated_at"`
+	// Billing is each billing provider with its kind, balance and exclude
+	// switch: shown, never a refusal.
+	Billing     []routing.Billing `json:"billing"`
+	GeneratedAt time.Time         `json:"generated_at"`
 }
 
 func (rt *Routing) state(snap routing.Snapshot) routingState {
@@ -138,6 +141,7 @@ func (rt *Routing) state(snap routing.Snapshot) routingState {
 			}
 		}
 	}
+	st.Billing = routing.BillingList(snap.Policy, sig, cat)
 	st.Enforcement["settings"] = "Reasoning and context are saved and shown in the preview; each applies when the launch hook lands."
 	st.Projects = rt.projects()
 	return st
@@ -559,7 +563,7 @@ func (u *Usage) Signals() map[string]routing.Signal {
 			defer wg.Done()
 			src := u.get(s)
 			sig := routing.Signal{Provider: s.id, Status: src.Status, Reason: src.Reason, Plan: src.Plan, AsOf: src.AsOf,
-				ValidUntil: src.ValidUntil, CheckedAt: src.CheckedAt, Stale: src.Stale, Metered: src.Metered, Windows: []routing.Window{}}
+				ValidUntil: src.ValidUntil, CheckedAt: src.CheckedAt, Stale: src.Stale, Windows: []routing.Window{}, Providers: src.Providers}
 			if s.id == "opencode" {
 				sig.Plan, sig.Model = "", src.Plan
 			}

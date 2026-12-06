@@ -35,3 +35,11 @@ enabled = true
 enabled = true
 
 [projects.alpha.threads.thread-two.modes]
+
+[providers.7api]
+exclude = "yes"
+billing = "free"
+colour = 1
+
+[providers."bad id!"]
+exclude = true

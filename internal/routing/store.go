@@ -161,13 +161,17 @@ type ScopeRef struct {
 
 // Op is one typed change. set_mode replaces a mode's list at a scope,
 // reset_mode removes it (the scope inherits again), set_enabled sets or
-// (Enabled nil) removes enabled at the global or a project scope.
+// (Enabled nil) removes enabled at the global or a project scope,
+// set_provider sets or (Exclude nil) removes providers.<Provider>.exclude
+// (global scope only; the provider's other fields are kept).
 type Op struct {
 	Op         string      `json:"op"`
 	Scope      ScopeRef    `json:"scope"`
 	Mode       string      `json:"mode,omitempty"`
 	Candidates []Candidate `json:"candidates,omitempty"`
 	Enabled    *bool       `json:"enabled,omitempty"`
+	Provider   string      `json:"provider,omitempty"`
+	Exclude    *bool       `json:"exclude,omitempty"`
 }
 
 // Apply saves ops if the file is still at revision expected. Errors:
@@ -257,8 +261,15 @@ func checkOps(ops []Op) FieldErrors {
 			if sc.Thread != "" {
 				bad("scope.thread", "enabled is set per project or globally, not per thread")
 			}
+		case "set_provider":
+			if sc.Project != "" || sc.Thread != "" {
+				bad("scope", "providers are set globally, not per project or thread")
+			}
+			if !ProviderRe.MatchString(op.Provider) {
+				bad("provider", "not a provider id (claude, codex or an opencode provider)")
+			}
 		default:
-			bad("op", "unknown op; use set_mode, reset_mode or set_enabled")
+			bad("op", "unknown op; use set_mode, reset_mode, set_enabled or set_provider")
 		}
 	}
 	return errs
@@ -300,6 +311,22 @@ func scopeTable(m map[string]any, sc ScopeRef, create bool) (map[string]any, err
 }
 
 func apply(m map[string]any, op Op) error {
+	if op.Op == "set_provider" {
+		ps, err := sub(m, "providers", op.Exclude != nil)
+		if err != nil || ps == nil {
+			return err
+		}
+		p, err := sub(ps, op.Provider, op.Exclude != nil)
+		if err != nil || p == nil {
+			return err
+		}
+		if op.Exclude == nil {
+			delete(p, "exclude")
+		} else {
+			p["exclude"] = *op.Exclude
+		}
+		return nil
+	}
 	create := op.Op == "set_mode" || (op.Op == "set_enabled" && op.Enabled != nil)
 	t, err := scopeTable(m, op.Scope, create)
 	if err != nil || t == nil {
@@ -353,6 +380,12 @@ func prune(m map[string]any) {
 		dropEmpty(g, "modes")
 	}
 	dropEmpty(m, "global")
+	if pv, ok := m["providers"].(map[string]any); ok {
+		for id := range pv {
+			dropEmpty(pv, id)
+		}
+		dropEmpty(m, "providers")
+	}
 	ps, ok := m["projects"].(map[string]any)
 	if !ok {
 		return

@@ -118,3 +118,17 @@
 @media (prefers-reduced-motion: no-preference) {
   .rt-card { transition: box-shadow .12s, opacity .12s; }
 }
+/* Billing: information, not a refusal. */
+.rt-bill { display: inline-block; padding: 0 6px; border-radius: 999px; font-size: 10.5px; border: 1px solid var(--g5); color: var(--white); white-space: nowrap; }
+.rt-bill[data-kind="metered"] { border-color: var(--yellow); color: var(--byellow); }
+.rt-bill[data-kind="self-hosted"] { border-color: var(--green); color: var(--bgreen); }
+.rt-bill[data-kind="subscription"] { border-color: var(--blue); color: var(--bblue); }
+.rt-bill[data-kind="unknown"] { border-style: dashed; color: var(--bblack); }
+.rt-providers { margin-top: 12px; }
+.rt-providers ul { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.rt-provider { display: grid; grid-template-columns: minmax(8em, 11em) 8.5em 1fr auto; align-items: baseline; gap: 2px 10px; font-size: 12px; padding: 4px 6px; border-radius: 6px; background: var(--g1); }
+.rt-provider .rt-bill { justify-self: start; }
+.rt-prov-name { overflow-wrap: anywhere; }
+.rt-prov-meter { color: var(--white); overflow-wrap: anywhere; }
+@media (max-width: 700px) { .rt-provider { grid-template-columns: 1fr auto; } }
+.rt-prov-ex { white-space: nowrap; cursor: pointer; }

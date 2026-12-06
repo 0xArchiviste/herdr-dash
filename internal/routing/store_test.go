@@ -183,7 +183,10 @@ func TestStoreRefusesInvalid(t *testing.T) {
 	base, _ := s.Apply(NoRevision, []Op{setMode("", "", "coding", cand("claude", "claude"))})
 	before := mustRead(t, s.Path)
 	bad := map[string][]Op{
-		"metered provider":       {setMode("", "", "coding", cand("refuseless", "glm53"))},
+		"not a harness":          {setMode("", "", "coding", cand("refuseless", "glm53"))},
+		"provider below global":  {{Op: "set_provider", Scope: ScopeRef{Project: "alpha"}, Provider: "7api", Exclude: ptr(true)}},
+		"bad provider id":        {{Op: "set_provider", Provider: "../x", Exclude: ptr(true)}},
+		"provider op, no id":     {{Op: "set_provider", Exclude: ptr(true)}},
 		"empty list":             {setMode("", "", "coding")},
 		"unknown mode":           {setMode("", "", "summary", cand("claude", "claude"))},
 		"thread without project": {setMode("", "t-0002", "coding", cand("claude", "claude"))},
@@ -217,6 +220,35 @@ func TestStoreRefusesInvalid(t *testing.T) {
 	}
 	if !strings.Contains(string(mustRead(t, s.Path)), "future") {
 		t.Fatal("version 2 file changed")
+	}
+}
+
+// set_provider sets and clears exclude without touching the provider's
+// other (hand-set) fields, and prunes what it empties.
+func TestStoreProviderExclude(t *testing.T) {
+	s, dir := newStore(t)
+	os.MkdirAll(dir, 0o700)
+	os.WriteFile(s.Path, []byte("version = 1\n[providers.flatrate]\nbilling = \"subscription\"\n"), 0o600)
+	snap, err := s.Apply(s.Load().Revision, []Op{
+		{Op: "set_provider", Provider: "7api", Exclude: ptr(true)},
+		{Op: "set_provider", Provider: "flatrate", Exclude: ptr(true)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !snap.Policy.Providers["7api"].Exclude || !snap.Policy.Providers["flatrate"].Exclude || snap.Policy.Providers["flatrate"].Billing != "subscription" {
+		t.Fatalf("after set: %+v", snap.Policy.Providers)
+	}
+	snap, err = s.Apply(snap.Revision, []Op{
+		{Op: "set_provider", Provider: "7api"},
+		{Op: "set_provider", Provider: "flatrate"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := string(mustRead(t, s.Path))
+	if strings.Contains(body, "7api") || strings.Contains(body, "exclude") || !strings.Contains(body, "subscription") {
+		t.Fatalf("after clear:\n%s", body)
 	}
 }
 
