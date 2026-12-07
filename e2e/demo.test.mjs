@@ -208,10 +208,12 @@ async function labelBoxes(page) {
       };
     });
     const sig = JSON.stringify(b, (k, v) => (typeof v === "number" ? Math.round(v) : v));
-    // Settled: unchanged for a full second. Two reads 100 ms apart can match
-    // mid-layout when a loaded machine skips animation frames.
+    // Settled: the force simulation has stopped (window.hd.graphSettled) and
+    // the boxes are unchanged for a full second. Equal reads alone can match
+    // mid-layout when a loaded machine skips animation frames. waitFor
+    // scales the deadline by E2E_WAIT_SCALE.
     if (sig !== prev) { prev = sig; since = Date.now(); }
-    return Date.now() - since >= 1000 && b;
+    return Date.now() - since >= 1000 && (await page.evaluate(() => window.hd.graphSettled())) && b;
   }, 45_000);
 }
 const hit = (a, b, pad = 1) => a.l + pad < b.r && b.l + pad < a.r && a.t + pad < b.b && b.t + pad < a.b;
