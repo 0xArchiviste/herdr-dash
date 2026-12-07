@@ -18,6 +18,9 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "routing" {
 		os.Exit(routingMain(os.Args[2:]))
 	}
+	if len(os.Args) > 1 && os.Args[1] == "decisions-eval" {
+		os.Exit(decisionsEvalMain(os.Args[2:]))
+	}
 	o := defineServerFlags()
 	flag.Parse()
 	if o.freezeRegister != "" {

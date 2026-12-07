@@ -27,6 +27,7 @@ vet:
 	node --check static/agents.js
 	node --check static/opener.js
 	node --check static/night.js
+	node --check static/decisions.js
 
 test:
 	go test ./...

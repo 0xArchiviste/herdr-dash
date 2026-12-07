@@ -1,0 +1,40 @@
+/* Decisions inbox (static/decisions.js): the top-bar counter and the window. */
+.dc-toggle { display: inline-flex; align-items: center; gap: 6px; }
+.dc-toggle[hidden] { display: none; }
+.dc-toggle .dc-badge { font-size: 11px; min-width: 18px; text-align: center; padding: 0 6px; border-radius: 999px; background: #fbb829; color: var(--hard-black); font-weight: 600; font-variant-numeric: tabular-nums; }
+.dc-toggle .dc-badge.zero { background: var(--g3); color: var(--bwhite); font-weight: 400; }
+.dc-toggle.stale .dc-badge { outline: 1px dashed #f75341; outline-offset: 1px; }
+
+.hwin.dc-win .hw-body { min-height: 0; flex: 1 1 auto; overflow-y: auto; font-size: 13px; display: flex; flex-direction: column; gap: 10px; }
+.dc-head p { margin: 0 0 4px; }
+.dc-hint { color: var(--bblack); font-size: 12px; }
+.dc-warn { color: #f75341; font-size: 12px; }
+.dc-empty { color: var(--bblack); }
+.dc-group { display: flex; flex-direction: column; gap: 6px; }
+.dc-ph { display: flex; align-items: baseline; gap: 8px; margin: 4px 0 0; font-size: 13px; flex-wrap: wrap; }
+.dc-pname { background: none; border: 0; padding: 0; color: var(--bwhite); font: inherit; font-weight: 600; cursor: pointer; }
+.dc-pname:hover { text-decoration: underline; }
+.dc-n { font-size: 11px; padding: 0 6px; border-radius: 999px; background: var(--g3); }
+.dc-st { font-size: 11px; color: var(--bblack); font-weight: 400; margin-left: auto; }
+.dc-st.stale { color: #f75341; }
+.dc-card { border: 1px solid var(--g3); border-left: 3px solid #fbb829; border-radius: 8px; padding: 7px 10px; display: flex; flex-direction: column; gap: 3px; min-width: 0; overflow-wrap: anywhere; }
+.dc-q { font-weight: 600; color: var(--bwhite); }
+.dc-opts, .dc-default { font-size: 12px; }
+.dc-k { color: var(--bblack); text-transform: uppercase; font-size: 10px; letter-spacing: .06em; }
+.dc-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 11px; color: var(--bblack); }
+.dc-meta .tbtn { padding: 1px 8px; font-size: 11px; }
+.dc-ex { flex-basis: 100%; }
+.dc-ex summary { cursor: pointer; }
+.dc-ex p { margin: 4px 0 0; color: var(--fg, inherit); white-space: pre-wrap; }
+.dc-card.closed { opacity: .5; border-left-color: var(--g3); }
+.dc-card.closed .dc-q { text-decoration: line-through; text-decoration-color: var(--bblack); font-weight: 400; }
+.dc-why { font-size: 12px; color: #98bc37; }
+.dc-older summary { cursor: pointer; font-size: 12px; color: var(--bblack); }
+@media (prefers-reduced-motion: no-preference) {
+  .dc-card.just-closed { animation: dc-fade 2.4s ease-out both; }
+  @keyframes dc-fade { from { opacity: 1; } to { opacity: .5; } }
+}
+@media (max-width: 700px) {
+  .dc-toggle .dc-label { font-size: 12px; }
+  .dc-card { padding: 6px 8px; }
+}

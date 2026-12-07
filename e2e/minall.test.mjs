@@ -87,6 +87,9 @@ test("minimise all hides windows, docks and the panel; restore all brings back t
   // M3: the tray offers it.
   assert.ok(await allBtn(page).isVisible());
   assert.match(await allBtn(page).innerText(), /Minimise all/i);
+  // The System strip widens once its first CPU sample replaces "…", which
+  // can rewrap the header: measure after it.
+  await waitFor(async () => !/CPU\s*…/.test(await page.locator("#sys").innerText()), 15_000);
   before_ = await layout(page);
   const g0 = await graph(page);
   const float0 = await rect(page.locator(`.hwin[data-win="${ids[3]}"]`));
