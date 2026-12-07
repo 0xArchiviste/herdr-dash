@@ -95,6 +95,16 @@ func defineServerFlags() *serverOpts {
 	flag.StringVar(&cfg.Memex, "memex", env("HERDR_DASH_MEMEX", "off"), "memex binary for transcript search, e.g. \"memex\" (on PATH), $HERDR_DASH_MEMEX; default off; disabled when not found")
 	flag.DurationVar(&cfg.MemexTimeout, "memex-timeout", 2*time.Second, "time limit of one memex search")
 	flag.IntVar(&cfg.MemexPerMin, "memex-per-min", 30, "memex searches allowed a minute")
+	flag.StringVar(&cfg.Decisions.Mode, "decisions", env("HERDR_DASH_DECISIONS", "on"), "the Decisions inbox, $HERDR_DASH_DECISIONS: \"on\" or \"off\"; reads coordinator conversations and asks a local model for the open decisions")
+	flag.StringVar(&cfg.Decisions.State, "decisions-state", env("HERDR_DASH_DECISIONS_STATE", DecisionsPath(os.Getenv, home)), "the Decisions inbox's state (JSON, 0600), $HERDR_DASH_DECISIONS_STATE; default $XDG_STATE_HOME/herdr-dash/decisions.json; \"off\" keeps it in memory")
+	flag.StringVar(&cfg.Decisions.Profile, "decisions-profile", env("HERDR_DASH_DECISIONS_PROFILE", ""), "herdr-projects profile (an opencode provider/model, e.g. a local model) whose endpoint the Decisions inbox calls (base URL and key read from the opencode config), $HERDR_DASH_DECISIONS_PROFILE; the inbox stays off without it or --decisions-url")
+	flag.StringVar(&cfg.Decisions.URL, "decisions-url", env("HERDR_DASH_DECISIONS_URL", ""), "OpenAI-compatible base URL (…/v1) for the Decisions inbox instead of the profile's, $HERDR_DASH_DECISIONS_URL")
+	flag.StringVar(&cfg.Decisions.Model, "decisions-model", env("HERDR_DASH_DECISIONS_MODEL", ""), "model id with --decisions-url, $HERDR_DASH_DECISIONS_MODEL")
+	flag.StringVar(&cfg.Decisions.KeyEnv, "decisions-key-env", "HERDR_DASH_DECISIONS_KEY", "with --decisions-url: the environment variable holding its API key")
+	flag.DurationVar(&cfg.Decisions.Quiet, "decisions-quiet", time.Minute, "recompute a project's decisions once its coordinator conversation has been quiet this long")
+	flag.DurationVar(&cfg.Decisions.Every, "decisions-every", 5*time.Minute, "recompute a project's decisions at most this often")
+	flag.IntVar(&cfg.Decisions.Workers, "decisions-workers", 1, "Decisions inbox model calls at once (1 or 2)")
+	flag.IntVar(&cfg.Decisions.Tokens, "decisions-tokens", 30000, "about how many tokens of the coordinator conversation one call sends")
 	flag.StringVar(&cfg.FrozenState, "frozen-state", env("HERDR_DASH_FROZEN_STATE", FrozenPath(os.Getenv, home)), "frozen projects (JSON) and their checkpoints (a checkpoints/ folder next to it), $HERDR_DASH_FROZEN_STATE; default $XDG_CONFIG_HOME/herdr-dash/frozen.json; \"off\" keeps them in memory")
 	flag.StringVar(&o.freezeRegister, "freeze-register", "", "record these projects (comma-separated slugs), paused and with their panes closed by hand, as frozen in --frozen-state with no checkpoint, then exit")
 	flag.BoolVar(&o.sttFetch, "stt-fetch", false, "download and verify the local Parakeet TDT v3 model, then exit")
@@ -114,6 +124,9 @@ func (o *serverOpts) finish() error {
 	}
 	if cfg.ReadModel != "cli" && cfg.ReadModel != "go" {
 		return fmt.Errorf("--read-model %q: use \"cli\" or \"go\"", cfg.ReadModel)
+	}
+	if cfg.Decisions.Mode != "on" && cfg.Decisions.Mode != "off" {
+		return fmt.Errorf("--decisions %q: use \"on\" or \"off\"", cfg.Decisions.Mode)
 	}
 	if cfg.Auth != "none" {
 		return fmt.Errorf("--auth %q is not implemented; only \"none\" is (the network is trusted)", cfg.Auth)
@@ -333,6 +346,9 @@ func newMux(col *Collector, cfg Config, localSTT ...*STT) *http.ServeMux {
 	go fa.fz.startupCheck(context.Background())
 	NewLeftovers(act, fa.audit).register(mux)
 	NewNight(cfg, col, act, fa.audit).register(mux)
+	dec := NewDecisions(cfg, col)
+	dec.register(mux)
+	go dec.Run(context.Background())
 	mux.HandleFunc("GET /api/system", func(w http.ResponseWriter, r *http.Request) {
 		if col.sys.Stale() {
 			col.SampleSystem()

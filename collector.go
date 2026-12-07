@@ -46,18 +46,19 @@ type Config struct {
 	QuietEvery    time.Duration // projects whose threads are all resolved
 	ThreadsMaxAge time.Duration // re-list an unchanged project at least this often
 	GHEvery       time.Duration
-	Memex         string        // memex binary, "" when transcript search is off
-	MemexTimeout  time.Duration // per memex search
-	MemexPerMin   int           // memex searches a minute (cached queries are free)
-	Voice         VoiceConfig   // optional Cloudflare Workers AI, env only
-	STT           STTConfig     // optional local speech-to-text sidecar, env only
-	Usage         UsageConfig   // optional plan/provider usage strip, see usage.go
-	Proc          string        // /proc to read machine and agent load from, "off" for none (sysstat.go)
-	Cgroup        string        // cgroup v2 root, for the herdr server's memory limits (memmap.go)
-	PSSEvery      time.Duration // smaps_rollup at most this often while a Memory map is open
-	MemHistEvery  time.Duration // a memory history point per owner this often
-	PublicURL     string        // optional https://host[:port] that remote plain-http page loads go to
-	Build         string        // id of the embedded frontend; open pages reload when it changes
+	Memex         string          // memex binary, "" when transcript search is off
+	MemexTimeout  time.Duration   // per memex search
+	MemexPerMin   int             // memex searches a minute (cached queries are free)
+	Voice         VoiceConfig     // optional Cloudflare Workers AI, env only
+	STT           STTConfig       // optional local speech-to-text sidecar, env only
+	Usage         UsageConfig     // optional plan/provider usage strip, see usage.go
+	Decisions     DecisionsConfig // the Decisions inbox (decisions.go)
+	Proc          string          // /proc to read machine and agent load from, "off" for none (sysstat.go)
+	Cgroup        string          // cgroup v2 root, for the herdr server's memory limits (memmap.go)
+	PSSEvery      time.Duration   // smaps_rollup at most this often while a Memory map is open
+	MemHistEvery  time.Duration   // a memory history point per owner this often
+	PublicURL     string          // optional https://host[:port] that remote plain-http page loads go to
+	Build         string          // id of the embedded frontend; open pages reload when it changes
 }
 
 // RawThread is one row of `herdr-projects thread list <slug> --json`.

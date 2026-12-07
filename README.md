@@ -300,6 +300,12 @@ so the first command does not wait. On Windows it reaches the Dash in WSL at
 | `--fleet-confirm-ttl` | | `2m`; how long a bulk-action preview can be run |
 | `--frozen-state` | `HERDR_DASH_FROZEN_STATE` | `$XDG_CONFIG_HOME/herdr-dash/frozen.json`, else `~/.config/herdr-dash/frozen.json`; frozen projects, checkpoints in `checkpoints/` beside it; `off` keeps them in memory (see [Frozen projects](#frozen-projects)) |
 | `--night-config` | `HERDR_DASH_NIGHT_CONFIG` | `$XDG_CONFIG_HOME/herdr-dash/night.json`, else `~/.config/herdr-dash/night.json` (see [Night mode](#night-mode)) |
+| `--decisions` | `HERDR_DASH_DECISIONS` | `on` (it needs a model: `--decisions-profile` or `--decisions-url`); `off` turns the [Decisions inbox](#decisions-inbox) off |
+| `--decisions-state` | `HERDR_DASH_DECISIONS_STATE` | `$XDG_STATE_HOME/herdr-dash/decisions.json`, else `~/.local/state/herdr-dash/decisions.json`; `off` keeps it in memory |
+| `--decisions-profile` | `HERDR_DASH_DECISIONS_PROFILE` | none; a herdr-projects profile running opencode on a local model (`provider/model`): its provider's base URL and key are read from the opencode config |
+| `--decisions-url`, `--decisions-model` | `HERDR_DASH_DECISIONS_URL`, `HERDR_DASH_DECISIONS_MODEL` | none; an OpenAI-compatible endpoint (`…/v1`) instead of the profile's, key in `$HERDR_DASH_DECISIONS_KEY` |
+| `--decisions-quiet`, `--decisions-every` | | `1m`, `5m`; recompute once a conversation is quiet this long, at most this often per project |
+| `--decisions-workers`, `--decisions-tokens` | | `1`, `30000`; model calls at once (at most 2), and about how much conversation one call sends |
 | `--usage` | `HERDR_DASH_USAGE` | `auto`; `off`, or a list like `claude,codex` (see [Usage](#usage)) |
 | `--memex` | `HERDR_DASH_MEMEX` | `off`; `memex` (on `PATH`) or a path turns on transcript search |
 | `--memex-timeout`, `--memex-per-min` | | `2s`, `30` |
@@ -800,6 +806,44 @@ and reads only the panes the collector already parses (blocked ones).
   is also an `op: "night-approve"` line in the fleet audit log
   (`--fleet-audit`). When a night ends the page shows a summary toast, once
   (also when it is first opened the next morning).
+
+## Decisions inbox
+
+When agents report one after another, the decisions a coordinator asked you
+for get buried. **Decisions** in the top bar counts what you still have to
+give direction on, across projects, and opens a window that lists it: one
+card per decision, grouped by project, with the question, the options and
+default when the coordinator gave them, how long ago it was raised, and
+**↗ Source**, which opens that coordinator's window found at the message.
+It is read-only: answer the coordinators as usual.
+
+- **It updates itself.** When a coordinator's conversation changes and then
+  stays quiet for a minute (at most every 5 minutes per project), its
+  recent turns (about 30k tokens) and the previous list go to a local model,
+  which returns the current open decisions. What you answered or the
+  coordinator dropped closes, fades out in place with the reason ("you
+  answered: defaults", "coordinator dropped it") and stays a day under
+  "Closed today". IDs stay stable across recomputes, so cards do not
+  flicker.
+- **Source:** the coordinator's conversation only: its native transcript
+  (Claude Code, Codex, opencode), else its pane's history. Not thread
+  reports or inbox items.
+- **The model:** a local one, named by a herdr-projects profile that runs
+  opencode on it (`--decisions-profile`, e.g. a self-hosted Qwen behind
+  LiteLLM) or by `--decisions-url`; without either the inbox stays off. The
+  base URL and key are read from the opencode config at run time, sent only
+  to that endpoint and never logged or served. One call at a time, temperature 0, a
+  strict JSON schema; an item that cites no message of the input is dropped.
+  No Claude or Codex quota is used. When the endpoint is down the last list
+  stays, marked "stale since …".
+- **Scope:** the window and the counter follow the project focus and the
+  Agent filter (the coordinator's agent); frozen projects are skipped and
+  never sent.
+- **Local only:** the list is kept in `--decisions-state` (0600).
+- **Evaluating a model:** `herdr-dash decisions-eval [-v] case.json…` runs
+  the same prompt and checks against the real endpoint on hand-labelled
+  excerpts and reports precision and recall (the case format is at the top
+  of `decisions_eval.go`). Keep real excerpts out of the repository.
 
 ## Agent routing (preview)
 

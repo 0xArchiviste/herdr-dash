@@ -39,6 +39,9 @@ export function startServer(port, stubLog, extra = [], env = {}) {
     // Frozen projects in memory unless a test names a file: never the
     // user's own frozen.json.
     "--frozen-state", "off",
+    // The Decisions inbox calls a model: off unless a test turns it on,
+    // and never the user's own state file.
+    "--decisions", "off", "--decisions-state", "off",
     ...extra,
   ], {
     // Usage reads real credentials under $HOME: off unless a test turns it on.

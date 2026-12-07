@@ -35,6 +35,7 @@ window.HDThreadWin = (() => {
   const LIVE = 3; // thread windows streaming their screens at once
   const ESC2 = 400; // ms within which a second Esc leaves raw mode
   const HIST = 100; // prompts kept in an input box's history
+  const screens = new Map(); // key -> its window's screen box
 
   // The mode of each window, kept in this browser.
   const modeKey = (id) => "hd-pane-mode:" + id;
@@ -172,6 +173,7 @@ window.HDThreadWin = (() => {
         });
         const card = el("div", { class: "tw-prompt" });
         screen = window.HDScrollback.box((n) => `${P.history}?lines=${n}`, () => HDWin.has(id), id);
+        screens.set(key, screen);
         const chatRow = a.live || key.startsWith("hub:") ? el("div", { class: "chat-row" }, input, att?.button, send) : el("p", { class: "muted", text: "No live pane: nothing to chat with." });
         // A pane whose agent exited: a command line and the way back (static/terminal.js).
         const term = a.live || key.startsWith("hub:") ? window.HDTerm?.mount(key, { noKeys: true, onExited: (x) => { chatRow.hidden = x; } }) : null;
@@ -296,7 +298,7 @@ window.HDThreadWin = (() => {
         document.addEventListener("hdwin:change", vis);
         win.stop = () => { stop(); modal.delete(id); clearTimeout(escTimer); document.removeEventListener("visibilitychange", vis); document.removeEventListener("hdwin:change", vis); };
       },
-      onClose: (win) => { win.stop?.(); o.onClose?.(win); },
+      onClose: (win) => { win.stop?.(); screens.delete(key); o.onClose?.(win); },
     });
     return w;
   }
@@ -308,5 +310,13 @@ window.HDThreadWin = (() => {
     if (!window.hd?.state().threads.length) { if (tries > 0) setTimeout(() => reopen(tries - 1), 250); return; }
     for (const id of ids) open(id.slice(7));
   })(120);
-  return { open };
+  // seek opens key's window and finds text in its screen (the newest match,
+  // reading further back as needed); resolves to what was found, "" if not.
+  async function seek(key, text) {
+    const w = open(key);
+    if (!w) return "";
+    for (let i = 0; i < 50 && !screens.get(key); i++) await new Promise((r) => setTimeout(r, 100));
+    return screens.get(key)?.seek(text) || "";
+  }
+  return { open, seek };
 })();

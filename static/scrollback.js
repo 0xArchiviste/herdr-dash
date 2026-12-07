@@ -551,10 +551,33 @@ window.HDScrollback = (() => {
       jumpLatest();
     });
 
+    // seek(q) finds q in the screen as find does, reading further back
+    // (up to the cap) until it shows up; shorter starts of q are tried when a
+    // wrapped row splits it. Resolves to the text found ("" when not found).
+    async function seek(q) {
+      q = (q || "").replace(/\s+/g, " ").trim();
+      if (!q) return "";
+      for (let i = 0; i < 100 && !buf.length; i++) await new Promise((r) => setTimeout(r, 100));
+      const words = q.split(" ");
+      const tries = [q, words.slice(0, 6).join(" "), words.slice(0, 3).join(" ")].filter((x, i, a) => x && a.indexOf(x) === i);
+      const look = (t) => { findBar.hidden = false; fIn.value = t; at = 0; find(false); at = hits.length - 1; find(true); return hits.length > 0; };
+      for (let round = 0; round < 8; round++) {
+        for (const t of tries) if (look(t)) return t;
+        if (start || capped || limit || buf.length >= CAP || mode === "raw") break;
+        const before = buf.length;
+        await load();
+        for (let i = 0; i < 50 && loading; i++) await new Promise((r) => setTimeout(r, 100));
+        if (buf.length === before) break;
+      }
+      fIn.value = tries[0];
+      find(false);
+      return "";
+    }
+
     apply();
     const self = { wrap, openFind, raw: () => mode === "raw" };
     boxes.add(self);
-    return { el: wrap, pre, live, setMode, jumpLatest };
+    return { el: wrap, pre, live, setMode, jumpLatest, seek };
   }
 
   return { box, CAP };
