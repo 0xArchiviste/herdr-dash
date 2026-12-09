@@ -409,7 +409,7 @@ header#top { padding: 14px 20px; gap: 12px 20px; }
   #filters { padding: 8px 12px; gap: 6px; }
   #filters select { padding: 5px; }
   #search-box { min-width: 0; }
-  #needs-wrap { max-height: 210px; padding: 10px 12px; }
+  #needs-wrap { max-height: 170px; padding: 10px 12px; } /* the map keeps room below on a phone */
   .needs-label { font-size: 18px; }
   #needs { display: flex; flex-basis: auto; align-items: stretch; gap: 12px; }
   .needs-bar { gap: 6px; }

@@ -156,11 +156,10 @@ after(async () => {
 });
 
 // open: a page in a context of its own (each holds a few streams, and
-// Chromium allows six connections per host per context), in UTC+7. times:
-// the global Times choice to start with.
-async function open(times = true) {
+// Chromium allows six connections per host per context), in UTC+7, a new
+// browser profile: Times on by default.
+async function open() {
   const ctx = await browser.newContext({ timezoneId: "Asia/Bangkok", viewport: { width: 1440, height: 900 } });
-  if (times) await ctx.addInitScript(() => { if (!sessionStorage.getItem("set")) { sessionStorage.setItem("set", "1"); localStorage.setItem("hd-times", "1"); } });
   const page = await ctx.newPage();
   page.errors = [];
   page.on("pageerror", (e) => page.errors.push(e.message));
@@ -189,17 +188,26 @@ async function done(page) {
 }
 
 test("stamps come from each transcript and land on the first row of each message", async () => {
-  const page = await open(false);
-  // Off until turned on.
+  const page = await open();
+  // On by default in a new browser.
+  assert.equal(await globalBtn(page).getAttribute("aria-pressed"), "true", "on by default");
   const cw = await win(page, "alpha/t-0003");
-  await page.waitForTimeout(500);
-  assert.equal((await rows(cw)).filter((r) => r.ts).length, 0, "off by default");
+  await waitFor(async () => stampOf(await rows(cw), /Second answer/)?.ts);
+  // Off everywhere, and that choice is remembered.
+  await globalBtn(page).click();
   assert.equal(await globalBtn(page).getAttribute("aria-pressed"), "false");
+  await waitFor(async () => stamped(await rows(cw)).length === 0);
+  await page.reload();
+  await page.waitForSelector("svg g.node.thread");
+  assert.equal(await globalBtn(page).getAttribute("aria-pressed"), "false", "off is remembered");
+  const cw2 = await win(page, "alpha/t-0003");
+  await page.waitForTimeout(1500);
+  assert.equal(stamped(await rows(cw2)).length, 0, "no stamps after a reload while off");
   await globalBtn(page).click();
   assert.equal(await globalBtn(page).getAttribute("aria-pressed"), "true");
 
   // S1-S3, Codex.
-  let rs = await waitFor(async () => { const r = await rows(cw); return stampOf(r, /Second answer/)?.ts && r; });
+  let rs = await waitFor(async () => { const r = await rows(cw2); return stampOf(r, /Second answer/)?.ts && r; });
   out.codex = stamped(rs);
   assert.equal(stampOf(rs, /Read README\.md and main\.go, then/).ts, "12:02");
   assert.equal(stampOf(rs, /The widget service reads/).ts, "12:03");
@@ -214,7 +222,7 @@ test("stamps come from each transcript and land on the first row of each message
   assert.match(first.title, /Codex/);
   assert.notEqual(first.shown, "none", "the gutter is drawn");
   // Rows line up: a stamped row and an unstamped one start at the same x.
-  const xs = await cw.locator(".screen").evaluate((pre) => {
+  const xs = await cw2.locator(".screen").evaluate((pre) => {
     const ls = [...pre.querySelectorAll(".tl")];
     const a = ls.find((t) => t.dataset.ts), b = ls.find((t) => !t.dataset.ts && /HTTP server/.test(t.textContent));
     const x = (e) => {
@@ -226,7 +234,7 @@ test("stamps come from each transcript and land on the first row of each message
     return [x(a), x(b)];
   });
   assert.ok(Math.abs(xs[0] - xs[1]) < 2, "text columns line up: " + xs);
-  await cw.screenshot({ path: join(artifacts, "stamps-codex.png") });
+  await cw2.screenshot({ path: join(artifacts, "stamps-codex.png") });
 
   // Claude.
   const aw = await win(page, "alpha/t-0001");

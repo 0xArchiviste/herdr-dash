@@ -22,7 +22,8 @@
 // start of each message's first line; a message with no confident match
 // gets nothing. With no readable transcript, a dimmer "~HH:MM" says when
 // this window first saw a row arrive instead. On per window ("Times") or
-// for every window (#ts-toggle, which clears the windows' own choices).
+// for every window (#ts-toggle, on by default, which clears the windows'
+// own choices).
 window.HDScrollback = (() => {
   "use strict";
   const CAP = 2000; // the most one load asks for (the server caps too)
@@ -115,7 +116,8 @@ window.HDScrollback = (() => {
     };
   }
   function saveSet(id, s) { try { localStorage.setItem(skey(id), JSON.stringify(s)); } catch {} }
-  const timesAll = () => { try { return localStorage.getItem(TS_KEY) === "1"; } catch { return false; } };
+  // On unless turned off: the global choice is kept once made.
+  const timesAll = () => { try { return localStorage.getItem(TS_KEY) !== "0"; } catch { return true; } };
   function paintTimesAll() {
     const b = document.getElementById("ts-toggle");
     if (b) b.setAttribute("aria-pressed", String(timesAll()));

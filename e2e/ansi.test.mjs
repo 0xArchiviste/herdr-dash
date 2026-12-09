@@ -244,7 +244,8 @@ test("boxes line up at 76 and 120 columns, wide characters take two cells", asyn
     }, 10_000);
     const rs = await rows(w);
     const ch = await w.locator(".screen").evaluate((pre) => { const s = document.createElement("span"); s.textContent = "0".repeat(100); pre.append(s); const x = s.getBoundingClientRect().width / 100; s.remove(); return x; });
-    const left = await w.locator(".screen .tl").first().evaluate((e) => e.getBoundingClientRect().left);
+    // Where row text starts: past the Times gutter (padding) when it is on.
+    const left = await w.locator(".screen .tl").first().evaluate((e) => e.getBoundingClientRect().left + parseFloat(getComputedStyle(e).paddingLeft));
     // Every row is one line high: nothing wrapped.
     const heights = await w.locator(".screen .tl").evaluateAll((ls) => {
       const lh = parseFloat(getComputedStyle(ls[0].parentElement).lineHeight);

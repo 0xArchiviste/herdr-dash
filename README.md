@@ -178,7 +178,7 @@ always through `herdr-projects` and its safety checks.
   message; a message with no confident match gets none. With no readable
   transcript, a dimmer `~HH:MM` shows when the window first saw the row
   arrive. The screen's **Times** button sets one window; **Times** in the
-  filter bar sets every window (and clears their own choices). Transcripts
+  filter bar sets every window (on by default; it clears their own choices). Transcripts
   are read incrementally and only while a window with Times on streams.
 - Task, latest report (sanitized markdown), PR and branch links, and
   copyable jump commands (`herdr agent focus …`) to reach the pane in your
