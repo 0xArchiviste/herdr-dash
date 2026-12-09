@@ -1,7 +1,8 @@
 // Shared E2E helpers: start the real herdr-dash binary against the fixtures
 // with stubbed herdr-projects / herdr / gh.
 import { spawn } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readFileSync, mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import net from "node:net";
@@ -42,6 +43,9 @@ export function startServer(port, stubLog, extra = [], env = {}) {
     // The Decisions inbox calls a model: off unless a test turns it on,
     // and never the user's own state file.
     "--decisions", "off", "--decisions-state", "off",
+    // Night mode off unless a test names a file: never the user's own
+    // night.json (its banner and holds would change what the page shows).
+    "--night-config", join(mkdtempSync(join(tmpdir(), "dash-night-")), "night.json"),
     ...extra,
   ], {
     // Usage reads real credentials under $HOME: off unless a test turns it on.

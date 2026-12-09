@@ -15,6 +15,15 @@
 // pane's width with sideways scrolling, fit to the window, or wrapped),
 // reader mode (TUI chrome dropped), find (Ctrl/Cmd+F in the window) and
 // copy as plain text. Settings are kept per window in this browser.
+//
+// Times (view mode only): a muted HH:MM gutter beside the first row of each
+// message, the full date and time on hover. Times come from the agent's own
+// transcript (…/stamps, stamps.go), lined up with rows by order and the
+// start of each message's first line; a message with no confident match
+// gets nothing. With no readable transcript, a dimmer "~HH:MM" says when
+// this window first saw a row arrive instead. On per window ("Times") or
+// for every window (#ts-toggle, on by default, which clears the windows'
+// own choices).
 window.HDScrollback = (() => {
   "use strict";
   const CAP = 2000; // the most one load asks for (the server caps too)
@@ -33,6 +42,11 @@ window.HDScrollback = (() => {
     wrap: "Long rows wrap (click: rows as wide as the pane)",
   };
   const A = window.HDAnsi;
+  const TS_EVERY = 3000; // ms between stamp asks of one box
+  const TS_RETRY = 5000; // ms before asking again when no transcript was readable
+  const TS_KEY = "hd-times"; // the global Times choice
+  const TS_GUTTER = 7; // columns the gutter takes
+  const TS_NAME = { codex: "Codex", claude: "Claude Code", opencode: "opencode" };
 
   // Rows of a read: trailing blank rows dropped, trailing spaces trimmed.
   const split = (s) => {
@@ -98,9 +112,74 @@ window.HDScrollback = (() => {
       size: Number.isFinite(s.size) ? Math.min(SIZES[1], Math.max(SIZES[0], s.size)) : SIZE,
       wrap: WRAPS.includes(s.wrap) ? s.wrap : "pane",
       reader: s.reader === true,
+      ts: typeof s.ts === "boolean" ? s.ts : null, // null: follow the global choice
     };
   }
   function saveSet(id, s) { try { localStorage.setItem(skey(id), JSON.stringify(s)); } catch {} }
+  // On unless turned off: the global choice is kept once made.
+  const timesAll = () => { try { return localStorage.getItem(TS_KEY) !== "0"; } catch { return true; } };
+  function paintTimesAll() {
+    const b = document.getElementById("ts-toggle");
+    if (b) b.setAttribute("aria-pressed", String(timesAll()));
+  }
+  // The global toggle: every window follows it, their own choices cleared.
+  function setTimesAll(on) {
+    try {
+      localStorage.setItem(TS_KEY, on ? "1" : "0");
+      for (let i = localStorage.length - 1; i >= 0; i--) {
+        const k = localStorage.key(i);
+        if (!k?.startsWith("hd-screen:")) continue;
+        const v = JSON.parse(localStorage.getItem(k) || "{}");
+        if (v && "ts" in v) { delete v.ts; localStorage.setItem(k, JSON.stringify(v)); }
+      }
+    } catch {}
+    paintTimesAll();
+    for (const b of boxes) b.timesReset();
+  }
+  document.addEventListener("click", (e) => { if (e.target.closest?.("#ts-toggle")) setTimesAll(!timesAll()); });
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", paintTimesAll);
+  else paintTimesAll();
+
+  // ---- message matching: letters and digits only, lower case, so borders,
+  // markers (›, •, ⏺, ┃), markdown and wrapping do not matter.
+  let norms = new Map();
+  function norm(t) {
+    let n = norms.get(t);
+    if (n == null) {
+      if (norms.size > 20000) norms = new Map();
+      n = t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+      norms.set(t, n);
+    }
+    return n;
+  }
+  const KEY = 5; // shortest message start that can match
+  // matchRows: row index -> message, newest messages to the newest rows,
+  // each older one above the last match. A row matches when it is the
+  // start of the message's first line (12 characters at least, or the
+  // whole line), or begins with a first line of 12 or more (reflowed).
+  function matchRows(texts, msgs) {
+    const rn = texts.map(norm);
+    const idx = new Map();
+    rn.forEach((r, k) => { if (r.length >= KEY) { const key = r.slice(0, KEY); (idx.get(key) || idx.set(key, []).get(key)).push(k); } });
+    const hits = new Map();
+    let ptr = texts.length;
+    for (let i = msgs.length - 1; i >= 0 && ptr > 0; i--) {
+      const m = msgs[i].n ??= norm(msgs[i].text || "");
+      if (m.length < KEY) continue;
+      const c = idx.get(m.slice(0, KEY));
+      if (!c) continue;
+      for (let j = c.length - 1; j >= 0; j--) {
+        const k = c[j];
+        if (k >= ptr) continue;
+        const r = rn[k];
+        if ((m.startsWith(r) && (r.length >= 12 || r === m)) || (m.length >= 12 && r.startsWith(m))) { hits.set(k, msgs[i]); ptr = k; break; }
+      }
+    }
+    return hits;
+  }
+  const pad2 = (n) => String(n).padStart(2, "0");
+  const hhmm = (t) => { const d = new Date(t); return pad2(d.getHours()) + ":" + pad2(d.getMinutes()); };
+  const full = (t) => new Date(t).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "medium" });
 
   // ---- find: one Highlight per kind shared by every box (CSS.highlights
   // is per document); each box adds and removes its own ranges.
@@ -149,7 +228,8 @@ window.HDScrollback = (() => {
   // the pane's last n rows ({screen}); current() says the box is still
   // shown; id names the window its settings are kept for. ev is the screen
   // event (cols: the pane's width).
-  function box(history, current, id = "panel") {
+  // opts.stamps(query) is the URL of the pane's message times (stamps.go).
+  function box(history, current, id = "panel", opts = {}) {
     const set = loadSet(id);
     const top = el("div", { class: "screen-top" });
     const pre = el("pre", { class: "screen", tabindex: "0" });
@@ -159,9 +239,10 @@ window.HDScrollback = (() => {
     const bigger = tool("bigger", "A+", "Bigger text");
     const wrapB = tool("wrap", "", "");
     const readB = tool("reader", "Reader", "Reader mode: the transcript without borders, spinners and status bars", { "aria-pressed": "false" });
+    const timesB = opts.stamps ? tool("times", "Times", "Times: when each message was written, beside its first row (from the agent's transcript; ~ marks when Dash first saw it)", { "aria-pressed": "false" }) : null;
     const findB = tool("find", "Find", "Find in this screen (Ctrl+F)");
     const copyB = tool("copy", "Copy", "Copy the screen as plain text");
-    const tools = el("div", { class: "screen-tools", role: "toolbar", "aria-label": "Screen" }, smaller, bigger, wrapB, readB, el("span", { class: "st-gap" }), findB, copyB);
+    const tools = el("div", { class: "screen-tools", role: "toolbar", "aria-label": "Screen" }, smaller, bigger, wrapB, readB, timesB, el("span", { class: "st-gap" }), findB, copyB);
     const fIn = el("input", { type: "search", class: "sf-input", placeholder: "Find in screen", "aria-label": "Find in screen", spellcheck: "false" });
     const fCount = el("span", { class: "sf-count", "aria-live": "polite", text: "" });
     const findBar = el("div", { class: "screen-find", hidden: "" }, fIn, fCount,
@@ -177,6 +258,8 @@ window.HDScrollback = (() => {
     let unseen = 0; // rows added while the reader was scrolled up
     let held = null; // view mode: a screen that replaces the buffer, held while the reader is up
     let bridging = false, nextTail = null, noBridgeUntil = 0, retried = false;
+    let seen = []; // per buf row: when this box first saw it arrive (ms), 0 when it was there already
+    let ts = { msgs: [], base: 0, gen: 0, source: "", reason: "", at: 0, busy: false, timer: 0, els: [] };
 
     const atBottom = () => pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 8;
     const toBottom = () => { pre.scrollTop = pre.scrollHeight; };
@@ -193,7 +276,7 @@ window.HDScrollback = (() => {
     // Keep at most KEEP lines; returns how many were cut from the top.
     function trim() {
       const cut = Math.max(0, buf.length - KEEP);
-      if (cut) { buf = buf.slice(cut); capped = true; }
+      if (cut) { buf = buf.slice(cut); seen = seen.slice(cut); capped = true; }
       return cut;
     }
 
@@ -228,6 +311,7 @@ window.HDScrollback = (() => {
       if (!set.reader && A && rows.some((r) => r.el.classList.contains("raw"))) upgradeSoon();
       fit();
       if (!findBar.hidden) find(false);
+      stampSoon();
     }
     // patch brings the screen up to buf when buf is the rows on screen with
     // `cut` gone from the top and the end replaced: only the rows that
@@ -254,6 +338,7 @@ window.HDScrollback = (() => {
       pre.append(frag);
       if (plain && A) upgradeSoon();
       if (!findBar.hidden) find(false);
+      stampSoon();
     }
     function upgradeSoon() {
       if (pending) return;
@@ -275,6 +360,7 @@ window.HDScrollback = (() => {
       }
       if (left) upgradeSoon();
       if (!findBar.hidden) find(false);
+      stampSoon();
     }
 
     // ---- font size and wrap mode
@@ -296,7 +382,7 @@ window.HDScrollback = (() => {
         if (!chRatio) chRatio = measure();
         const cs = getComputedStyle(pre);
         const room = pre.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 1;
-        const n = widest();
+        const n = widest() + (timesShown() ? TS_GUTTER : 0);
         if (chRatio && n) size = Math.max(4, Math.min(set.size, Math.floor((room / (n * chRatio)) * 10) / 10));
       }
       pre.style.fontSize = size + "px";
@@ -309,6 +395,7 @@ window.HDScrollback = (() => {
       wrapB.title = WRAP_TITLE[set.wrap];
       smaller.disabled = set.size <= SIZES[0];
       bigger.disabled = set.size >= SIZES[1];
+      timesB?.setAttribute("aria-pressed", String(timesWanted()));
       saveSet(id, set);
       fit();
     }
@@ -317,6 +404,103 @@ window.HDScrollback = (() => {
     bigger.addEventListener("click", sticky(() => { set.size = Math.min(SIZES[1], set.size + 1); apply(); }));
     wrapB.addEventListener("click", sticky(() => { set.wrap = WRAPS[(WRAPS.indexOf(set.wrap) + 1) % WRAPS.length]; apply(); }));
     readB.addEventListener("click", sticky(() => { set.reader = !set.reader; apply(); render(); }));
+    timesB?.addEventListener("click", sticky(() => { set.ts = !timesWanted(); timesChanged(); }));
+
+    // ---- times
+    const timesWanted = () => !!opts.stamps && (set.ts ?? timesAll());
+    const timesShown = () => timesWanted() && mode === "view";
+    function timesChanged() {
+      apply();
+      stamp();
+      if (timesShown()) pull(true);
+    }
+    // Ask for the messages appended since the last ask: at once when forced,
+    // else at most every TS_EVERY (a later ask is kept for the end).
+    function pull(now) {
+      if (!timesShown() || ts.busy || !current()) return;
+      const wait = now ? 0 : ts.at + TS_EVERY - Date.now();
+      if (wait > 0) { if (!ts.timer) ts.timer = setTimeout(() => { ts.timer = 0; pull(true); }, wait); return; }
+      ts.busy = true;
+      ts.at = Date.now();
+      fetch(opts.stamps(`gen=${ts.gen}&after=${ts.base + ts.msgs.length}`))
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (!d) return;
+          const have = ts.base + ts.msgs.length;
+          if (d.gen !== ts.gen || d.from < ts.base || d.from > have) { ts.msgs = d.messages || []; ts.base = d.from || 0; }
+          else ts.msgs = ts.msgs.slice(0, d.from - ts.base).concat(d.messages || []);
+          ts.gen = d.gen || 0;
+          ts.source = d.source || "";
+          ts.reason = d.reason || "";
+          ts.answered = true;
+        })
+        .catch(() => {})
+        .finally(() => {
+          ts.busy = false;
+          stamp();
+          // No transcript (missing, locked): ask again now and then, so rows
+          // already shown get their times once it reads.
+          clearTimeout(ts.retry);
+          if (ts.reason && timesShown()) ts.retry = setTimeout(() => pull(true), TS_RETRY);
+        });
+    }
+    let stampPending = false;
+    function stampSoon() {
+      if (stampPending || (!timesShown() && !ts.els.length)) return;
+      stampPending = true;
+      requestAnimationFrame(() => { stampPending = false; stamp(); });
+    }
+    // stamp marks the rows: data-ts (drawn by CSS beside the row), data-ts-src
+    // (transcript or seen) and the full time on hover.
+    function stamp() {
+      const on = timesShown();
+      pre.classList.toggle("ts-on", on);
+      for (const e of ts.els) { delete e.dataset.ts; delete e.dataset.tsSrc; e.removeAttribute("title"); }
+      ts.els = [];
+      if (!on) return;
+      const mark = (e, text, src, title) => { e.dataset.ts = text; e.dataset.tsSrc = src; e.title = title; ts.els.push(e); };
+      if (ts.source) {
+        const texts = shown.map((r) => (r.raw != null ? plainOf(r.raw) : r.el.textContent));
+        const from = TS_NAME[ts.source] || ts.source;
+        for (const [k, m] of matchRows(texts, ts.msgs)) mark(shown[k].el, hhmm(m.t), "transcript", `${full(m.t)} · ${m.role === "user" ? "sent" : "written"}, from the ${from} transcript`);
+        return;
+      }
+      // No transcript: when rows arrived, one mark per arrival and minute.
+      if (!ts.answered || set.reader || shown.length !== buf.length) return;
+      let last = "";
+      for (let k = 0; k < shown.length; k++) {
+        const t = seen[k];
+        if (!t || (k && seen[k - 1] === t)) continue;
+        let j = k;
+        while (j < shown.length && seen[j] === t && !substantive(buf[j])) j++;
+        if (j >= shown.length || seen[j] !== t) continue;
+        const h = hhmm(t);
+        if (h === last) continue;
+        last = h;
+        mark(shown[j].el, "~" + h, "seen",
+          `~ Dash first saw this row at ${full(t)}: not the time the message was written (${ts.reason ? ts.reason.replace(/^./, (c) => c.toLowerCase()) : "no readable transcript"})`);
+      }
+    }
+    // A row worth a fallback mark: text, not borders, spinners or status.
+    function substantive(raw) {
+      const t = plainOf(raw);
+      return /\S/.test(t) && !CHROME.test(t) && !STATUS.test(t) && !SPIN.test(t) && !PROMPT.test(t);
+    }
+    // timesFor: first-seen times for rows `next` replacing `old`: rows kept
+    // in place keep theirs, rows that moved (found among the old rows past
+    // the common start) keep theirs too, the rest arrived now.
+    function timesFor(old, oldSeen, next, first) {
+      if (first) return new Array(next.length).fill(0);
+      let p = 0;
+      while (p < old.length && p < next.length && old[p] === next[p]) p++;
+      const out = oldSeen.slice(0, p);
+      const was = new Map();
+      for (let k = Math.max(0, Math.min(p, old.length - 60)); k < old.length; k++) if (!was.has(old[k])) was.set(old[k], oldSeen[k] || 0);
+      const now = Date.now();
+      for (let k = p; k < next.length; k++) out.push(was.has(next[k]) ? was.get(next[k]) : now);
+      return out;
+    }
+
     if (window.ResizeObserver) new ResizeObserver(() => { if (set.wrap === "fit") fit(); }).observe(pre);
 
     // ---- copy
@@ -424,6 +608,7 @@ window.HDScrollback = (() => {
       const old = buf;
       if (!next) { buf = tail; start = capped = false; limit = 0; asked = 0; }
       else buf = next;
+      seen = timesFor(old, seen, buf, first);
       const cut = trim();
       const changed = buf.length !== old.length || buf.some((l, k) => l !== old[k]);
       const y = pre.scrollTop;
@@ -441,6 +626,7 @@ window.HDScrollback = (() => {
         if (added > 0) { unseen += added; showJump(); }
       }
       note();
+      if (timesShown()) pull(false);
     }
     function showJump() {
       jump.textContent = unseen > 0 ? `↓ Jump to latest (${unseen} new)` : "↓ Jump to latest";
@@ -493,6 +679,9 @@ window.HDScrollback = (() => {
       mode = m === "raw" ? "raw" : "view";
       wrap.dataset.mode = mode;
       if (mode === "raw") jumpLatest();
+      fit();
+      stamp();
+      if (timesShown()) pull(true);
     }
 
     // Earlier lines: ask for more than the buffer holds, up to CAP, and
@@ -527,6 +716,7 @@ window.HDScrollback = (() => {
         }
         retried = false;
         buf = older.slice(0, i).concat(buf);
+        seen = new Array(i).fill(0).concat(seen);
         if (lim) limit = lim;
         else if (older.length < n) start = true;
         else if (n >= CAP) capped = true;
@@ -575,7 +765,7 @@ window.HDScrollback = (() => {
     }
 
     apply();
-    const self = { wrap, openFind, raw: () => mode === "raw" };
+    const self = { wrap, openFind, raw: () => mode === "raw", timesReset: () => { if (!current()) return; set.ts = null; timesChanged(); } };
     boxes.add(self);
     return { el: wrap, pre, live, setMode, jumpLatest, seek };
   }

@@ -148,6 +148,8 @@ func (a *Actions) register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/project/{slug}/screen", a.coordScreen)
 	mux.HandleFunc("GET /api/thread/{slug}/{id}/history", a.threadHistory)
 	mux.HandleFunc("GET /api/project/{slug}/history", a.coordHistory)
+	mux.HandleFunc("GET /api/thread/{slug}/{id}/stamps", a.threadStamps)
+	mux.HandleFunc("GET /api/project/{slug}/stamps", a.coordStamps)
 }
 
 // guard applies the checks every write shares: read-only mode, a JSON body

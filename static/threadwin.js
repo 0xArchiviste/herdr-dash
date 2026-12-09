@@ -79,11 +79,11 @@ window.HDThreadWin = (() => {
   function paths(key) {
     if (key.startsWith("hub:")) {
       const s = enc(key.slice(4));
-      return { screen: `/api/project/${s}/screen`, history: `/api/project/${s}/history`, keys: `/api/project/${s}/keys`, send: `/api/project/${s}/coordinator` };
+      return { screen: `/api/project/${s}/screen`, history: `/api/project/${s}/history`, keys: `/api/project/${s}/keys`, send: `/api/project/${s}/coordinator`, stamps: `/api/project/${s}/stamps` };
     }
     const [slug, id] = key.split("/");
     const b = `/api/thread/${enc(slug)}/${enc(id)}`;
-    return { screen: b + "/screen", history: b + "/history", keys: b + "/keys", send: b + "/prompt" };
+    return { screen: b + "/screen", history: b + "/history", keys: b + "/keys", send: b + "/prompt", stamps: b + "/stamps" };
   }
   function about(key) {
     const st = window.hd?.state() || { threads: [], projects: [] };
@@ -172,7 +172,7 @@ window.HDThreadWin = (() => {
           }
         });
         const card = el("div", { class: "tw-prompt" });
-        screen = window.HDScrollback.box((n) => `${P.history}?lines=${n}`, () => HDWin.has(id), id);
+        screen = window.HDScrollback.box((n) => `${P.history}?lines=${n}`, () => HDWin.has(id), id, { stamps: (q) => `${P.stamps}?${q}` });
         screens.set(key, screen);
         const chatRow = a.live || key.startsWith("hub:") ? el("div", { class: "chat-row" }, input, att?.button, send) : el("p", { class: "muted", text: "No live pane: nothing to chat with." });
         // A pane whose agent exited: a command line and the way back (static/terminal.js).

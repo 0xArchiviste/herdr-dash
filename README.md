@@ -170,6 +170,16 @@ always through `herdr-projects` and its safety checks.
   badge show it, and `Esc Esc` or the switch leaves. herdr takes no mouse
   input, so the wheel only scrolls the page's copy. Raw mode on a working
   agent asks first.
+- **Times** (View mode, in windows and the panel): a muted `HH:MM` in local
+  time beside the first row of each message, the full date and time on
+  hover, for Codex, Claude Code and opencode alike. Times come from the
+  agent's own transcript (Codex rollout JSONL, Claude JSONL, opencode's
+  database, read-only), lined up with rows by order and the start of each
+  message; a message with no confident match gets none. With no readable
+  transcript, a dimmer `~HH:MM` shows when the window first saw the row
+  arrive. The screen's **Times** button sets one window; **Times** in the
+  filter bar sets every window (on by default; it clears their own choices). Transcripts
+  are read incrementally and only while a window with Times on streams.
 - Task, latest report (sanitized markdown), PR and branch links, and
   copyable jump commands (`herdr agent focus …`) to reach the pane in your
   terminal.

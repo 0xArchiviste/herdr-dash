@@ -122,7 +122,11 @@ test("click a chip: go there, highlight, no reheat; again opens the coordinator;
   assert.equal(await page.locator("#panel.open").count(), 0, "first click opens no panel");
   await page.screenshot({ path: join(artifacts, "focus-nav-go.png") });
 
+  const atA = await view(page);
   await page.click(`#focus-chips .fchip[data-slug="${b}"] .fgo`);
+  // As for a: the move must have started, or two still samples taken
+  // before it read as settled.
+  await waitFor(async () => (await view(page)) !== atA, 3000);
   await settle(page, "after go b");
   await expectInView(page, b, "chip go b");
   assert.ok((await placement(page, b)).cover > 0.3, "zoomed to b");

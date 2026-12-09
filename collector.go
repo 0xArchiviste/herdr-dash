@@ -308,6 +308,7 @@ type Collector struct {
 	prs        map[string]ghPR // repo + "#" + branch
 	prsChecked bool
 	transcript map[string]transcriptHit
+	stampLogs  stampStore // message times per transcript (stamps.go)
 	snap       Snapshot
 	stream     streamState // what the live stream last sent (stream.go)
 	subs       map[*Sub]struct{}
