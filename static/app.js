@@ -1248,7 +1248,7 @@
     return term.el;
   }
   function screenBox(historyURL, key) {
-    screen = HDScrollback.box((n) => `${historyURL}?lines=${n}`, () => selected === key, "panel");
+    screen = HDScrollback.box((n) => `${historyURL}?lines=${n}`, () => selected === key, "panel", { stamps: (q) => historyURL.replace(/\/history$/, "/stamps?") + q });
     return screen.el;
   }
 
