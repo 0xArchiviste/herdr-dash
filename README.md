@@ -95,7 +95,8 @@ always through `herdr-projects` and its safety checks.
   to do next"). A "Type something" row is a field: the text, over several
   lines for Claude Code (Shift+Enter), is typed literally after the row is
   picked, then Enter; in a multi-select it is typed without Enter (Enter would
-  untick it) and Submit sends the set. Text already typed in the pane shows
+  untick it) and Submit sends the set (in opencode, Submit goes to its
+  Confirm step; that review is a card of its own). Text already typed in the pane shows
   read-only and is never typed over; while a field in the pane has the
   keyboard, options are reached with arrows instead of digits.
 - **Prompts clear on the next reading**: a prompt window and its Needs-you
@@ -213,7 +214,12 @@ Use **Fit graph** to bring the visible projects back into view after panning or 
   blocked on you; search covers titles and events; new events since you
   last looked are marked. *Report* opens the rendered report in a window.
   Built from the inbox items herdr-projects already writes: no extra
-  commands.
+  commands. When a thread gets new work (a follow-up from the coordinator,
+  a routine or Dash, or its agent going from idle or done back to working),
+  its progress starts over: "New work · no estimate yet" with the start
+  time, on the card, the graph, the side panel and the Master window, until
+  the agent reports again; the previous run's final percent stays in the
+  timeline (`--new-work-after` sets how long an agent must rest first).
 - **Needs-you queue** grouped by severity (blocked, waiting, review,
   landing), with counts and collapsible groups. The queue scrolls vertically beside
   the map on desktop and above it on smaller screens. Blocked or "needs you"
