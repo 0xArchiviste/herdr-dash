@@ -45,6 +45,7 @@ type Config struct {
 	ThreadsEvery  time.Duration // herdr-projects thread list, projects with open threads
 	QuietEvery    time.Duration // projects whose threads are all resolved
 	ThreadsMaxAge time.Duration // re-list an unchanged project at least this often
+	NewWorkAfter  time.Duration // an agent idle this long, then working again, has new work (newwork.go)
 	GHEvery       time.Duration
 	Memex         string          // memex binary, "" when transcript search is off
 	MemexTimeout  time.Duration   // per memex search
@@ -113,6 +114,7 @@ type Pane struct {
 	WorkspaceID   string `json:"workspace_id"`
 	Agent         string `json:"agent"`
 	AgentStatus   string `json:"agent_status"`
+	TerminalID    string `json:"terminal_id"`
 	Cwd           string `json:"cwd"`
 	ForegroundCwd string `json:"foreground_cwd"`
 	// DisplayAgent is the pane's name in herdr's sidebar; herdr-projects
@@ -266,6 +268,12 @@ type Thread struct {
 	Leftover []LeftoverPane `json:"leftover,omitempty"`
 	// Images says whether the chat box may send images, and why not.
 	Images ImageSupport `json:"images"`
+	// RunStarted: new work arrived (newwork.go) and the agent has not
+	// reported on it yet; percent and activity are then empty, and the
+	// previous run's last values are in PrevPercent and PrevActivity.
+	RunStarted   string `json:"run_started,omitempty"`
+	PrevPercent  int    `json:"prev_percent,omitempty"`
+	PrevActivity string `json:"prev_activity,omitempty"`
 
 	hasReport bool // a report to acknowledge (the Master window counts unacked ones)
 }
@@ -328,6 +336,7 @@ type Collector struct {
 	listAt     time.Time // when `list` last ran
 	listOut    []byte
 	panesHash  uint64        // the last pane list's bytes, for the leftover cache
+	panesSeen  bool          // a pane list has been read
 	leftover   leftoverCache // leftover.go
 
 	// Thread timelines (timeline.go): progress changes seen between thread
@@ -337,6 +346,8 @@ type Collector struct {
 	timelines map[string]tlAnswer
 	tlMu      sync.Mutex        // parsing inbox items, outside c.mu
 	tlFiles   map[string]tlFile // inbox item path -> parsed (tlMu)
+
+	nw newWorkState // progress resets on new work (newwork.go)
 }
 
 type transcriptHit struct {
@@ -495,6 +506,8 @@ func (c *Collector) refreshPanes(ctx context.Context) {
 	h := fnv.New64a()
 	h.Write(out)
 	c.panesHash = h.Sum64()
+	c.notePanes(doc.Result.Panes, !c.panesSeen, time.Now())
+	c.panesSeen = true
 	c.panes = map[string]Pane{}
 	live := map[string]bool{}
 	for _, p := range doc.Result.Panes {
@@ -997,6 +1010,8 @@ func parseTime(s string) time.Time {
 func (c *Collector) rebuild() {
 	c.mu.Lock()
 	snap := Snapshot{Build: c.cfg.Build, PRsChecked: c.prsChecked, Projects: []Project{}, Threads: []Thread{}, Errors: []string{}}
+	now := time.Now()
+	keep := map[string]bool{}
 	if c.panesErr != "" {
 		snap.Errors = append(snap.Errors, c.panesErr)
 	}
@@ -1074,6 +1089,10 @@ func (c *Collector) rebuild() {
 			if !last.IsZero() {
 				th.LastActivity = last.UTC().Format(time.RFC3339)
 			}
+			keep[th.Key] = true
+			if alive && t.Status != "resolved" {
+				c.runOf(slug, t, pane, &th, now)
+			}
 			if th.PR == "" && t.Branch != "" {
 				if g, ok := c.prs[ghRepo(t.Origin)+"#"+t.Branch]; ok {
 					th.PR, th.PRState = g.URL, g.State
@@ -1103,6 +1122,8 @@ func (c *Collector) rebuild() {
 			snap.Threads = append(snap.Threads, th)
 		}
 	}
+	c.forgetRuns(keep)
+	c.forgetProgress()
 	// What runs in each pane, for the System strip's process rows.
 	owners := make(map[string]paneOwner, len(c.panes))
 	for id, pn := range c.panes {

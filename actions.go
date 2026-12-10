@@ -340,6 +340,7 @@ func (a *Actions) threadAction(r *http.Request, body []byte) (any, error) {
 			unsent(stored, err)
 			return nil, err
 		}
+		a.col.markSent(slug + "/" + id)
 	case "keys":
 		var req struct {
 			Keys []string
@@ -397,6 +398,7 @@ func (a *Actions) threadAction(r *http.Request, body []byte) (any, error) {
 		if err != nil {
 			return nil, err
 		}
+		a.col.markSent(slug + "/" + id)
 	case "ack":
 		if out, err = a.hp(30*time.Second, "", "thread", "ack", slug, id); err != nil {
 			return nil, err

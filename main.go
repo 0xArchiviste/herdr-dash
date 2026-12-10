@@ -88,6 +88,7 @@ func defineServerFlags() *serverOpts {
 	flag.DurationVar(&cfg.Poll, "poll", 5*time.Second, "herdr pane list interval")
 	flag.DurationVar(&cfg.ThreadsEvery, "threads-every", 0, "thread list interval (default 3x poll, min 3s)")
 	flag.DurationVar(&cfg.QuietEvery, "quiet-every", 5*time.Minute, "interval for projects with only resolved threads")
+	flag.DurationVar(&cfg.NewWorkAfter, "new-work-after", 0, "an agent idle or done this long, then working again, has new work: its progress resets (default 3x poll, min 10s)")
 	flag.DurationVar(&cfg.ThreadsMaxAge, "threads-max-age", time.Minute, "re-list a project at least this often even when none of its files or panes changed")
 	flag.DurationVar(&cfg.GHEvery, "gh-every", 10*time.Minute, "gh pr list interval")
 	// Off by default: `memex search` also ingests new transcripts, which can

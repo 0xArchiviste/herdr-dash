@@ -542,7 +542,7 @@
     } else {
       const t = d.t;
       tip.append(el("div", { class: "tt", text: t.title }),
-        el("div", { class: "s-" + t.state, text: STATES[t.state]?.label + (t.activity ? " · " + t.activity : "") }),
+        el("div", { class: "s-" + t.state, text: STATES[t.state]?.label + (t.run_started ? " · New work, no estimate yet" : t.activity ? " · " + t.activity : "") }),
         el("div", { class: "sub", text: `${t.key} · ${window.HDAgents?.of(t).label || t.agent || "?"} · ${ago(t.last_activity)}` }));
       const ta = window.HDAgents?.of(t);
       if (ta?.mismatch) tip.append(el("div", { class: "s-waiting", text: `Agent: ${ta.observed} running, recorded ${ta.recorded}` }));
@@ -1518,8 +1518,10 @@
     const st = STATES[t.state];
     const head = $("#p-head");
     head.replaceChildren(...[el("span", { class: "pill", style: `background:${st.color}`, text: st.label }),
-      t.activity && el("span", { text: "  " + t.activity })].filter(Boolean));
-    if (t.percent && !isDone(t)) head.append(el("div", { class: "bar" }, el("i", { style: `width:${t.percent}%` })));
+      t.activity && el("span", { text: "  " + t.activity }),
+      t.run_started && el("span", { class: "muted", title: nyTime(t.run_started), text: `  New work · no estimate yet · started ${ago(t.run_started)}` })].filter(Boolean));
+    if (t.run_started && !isDone(t)) head.append(el("div", { class: "bar pending", role: "progressbar", "aria-label": "New work, no estimate yet" }, el("i")));
+    else if (t.percent && !isDone(t)) head.append(el("div", { class: "bar" }, el("i", { style: `width:${t.percent}%` })));
     const rows = [
       ["Agent", `${t.agent || "?"}${t.pane_id ? " · pane " + t.pane_id : ""}${t.pane_alive ? (t.agent_exited ? " (agent exited)" : "") : t.state === "resolved" ? "" : " (pane gone)"}`],
       ["Live", t.live_status || "—"],
