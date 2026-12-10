@@ -217,6 +217,10 @@ body.dock-bottom #splitter { width: auto; height: 5px; cursor: row-resize; }
 .meta dd { margin: 0; word-break: break-word; }
 .bar { height: 6px; background: var(--g2); border-radius: 3px; overflow: hidden; margin-top: 4px; }
 .bar > i { display: block; height: 100%; background: var(--bgreen); transition: width .8s; }
+/* New work, no estimate yet (newwork.go): a slow sweep instead of a width. */
+.bar.pending > i, .tv-bar.pending > i { width: 30%; opacity: .7; animation: bar-pending 2.4s ease-in-out infinite alternate; }
+@keyframes bar-pending { from { margin-left: 0; } to { margin-left: 70%; } }
+@media (prefers-reduced-motion: reduce) { .bar.pending > i, .tv-bar.pending > i { animation: none; width: 100%; opacity: .35; } }
 #panel h3 { font-size: 12px; text-transform: none; letter-spacing: 0; color: var(--white); margin: 18px 0 6px; }
 .md { font-size: 13px; color: var(--bwhite); overflow-wrap: anywhere; }
 .md h1, .md h2, .md h3, .md h4 { font-size: 14px; margin: 12px 0 4px; color: var(--byellow); text-transform: none; letter-spacing: 0; }

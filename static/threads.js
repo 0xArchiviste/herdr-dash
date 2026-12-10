@@ -51,7 +51,7 @@ window.HDThreads = (() => {
     started: { ico: "▶", c: "start" }, progress: { ico: "◔", c: "work" }, report: { ico: "✎", c: "info" },
     "pr-opened": { ico: "⇡", c: "info" }, "pr-updated": { ico: "↻", c: "info" }, "pr-failing": { ico: "✕", c: "bad" },
     "pr-merged": { ico: "✓", c: "good" }, "pr-closed": { ico: "⊘", c: "mute" }, idle: { ico: "◌", c: "mute" },
-    waiting: { ico: "!", c: "attn" }, blocked: { ico: "!", c: "bad" }, prompted: { ico: "↳", c: "mute" },
+    waiting: { ico: "!", c: "attn" }, blocked: { ico: "!", c: "bad" }, prompted: { ico: "↳", c: "mute" }, newwork: { ico: "↺", c: "work" },
     resolved: { ico: "✓", c: "mute" }, warn: { ico: "⚠", c: "attn" }, other: { ico: "•", c: "mute" },
   };
   const stageOf = (t) => {
@@ -234,6 +234,13 @@ window.HDThreads = (() => {
       el("time", { class: "tv-ev-time", datetime: e.at, title: when(e.at), text: ago(e.at) }));
   }
   function bar(t) {
+    // New work, not reported on yet (newwork.go): no estimate, a start time.
+    if (t.run_started) {
+      return el("div", { class: "tv-progress", title: `New work since ${when(t.run_started)}` },
+        el("div", { class: "tv-bar pending", role: "progressbar", "aria-label": `${t.id} progress: new work, no estimate yet`, "aria-valuemin": "0", "aria-valuemax": "100" }, el("i")),
+        el("span", { class: "tv-pct", text: "—" }),
+        el("span", { class: "tv-act", text: `New work · no estimate yet · started ${ago(t.run_started)}` }));
+    }
     const pct = Math.max(0, Math.min(100, t.percent || 0));
     return el("div", { class: "tv-progress" },
       el("div", { class: "tv-bar", role: "progressbar", "aria-label": `${t.id} progress`, "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(pct) }, el("i", { style: `width:${pct}%` })),
@@ -324,7 +331,7 @@ window.HDThreads = (() => {
     const open = v.open.has(t.id);
     const chip = chipOf(t);
     const pr = prNum(t.pr);
-    const sig = JSON.stringify([t.state, t.title, t.percent, t.activity, t.launch, t.pr, t.pr_state, t.last_activity, model(t), evs.length, evs[0]?.at, n, open, Math.floor(Date.now() / 60000),
+    const sig = JSON.stringify([t.state, t.title, t.percent, t.activity, t.run_started, t.launch, t.pr, t.pr_state, t.last_activity, model(t), evs.length, evs[0]?.at, n, open, Math.floor(Date.now() / 60000),
       t.leftover, (t.leftover || []).map((l) => rssText(l.pane))]);
     let c = v.cards.get(t.id);
     if (c && c.dataset.sig === sig) return c;

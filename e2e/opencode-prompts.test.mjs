@@ -18,6 +18,11 @@
 //  O5. A parse that still looks wrong is offered anyway instead of
 //      "answer in the terminal", or the answer API presses keys for it.
 //  O6. Night mode confirms the lasting grant.
+//  O7. A multi-select question (opencode 1.18, live at 76 columns) cannot
+//      be sent from Dash: no Submit, or its review step ("Confirm" tab) is
+//      not a prompt, so the card vanishes with the answers unsent.
+//  O8. A typed answer in a multi-select is typed without opening its field
+//      first, or is reported stuck although the pane ticked it.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync, mkdirSync, readFileSync, rmSync } from "node:fs";
@@ -133,6 +138,42 @@ test("the reported screen (sidebar glued to the buttons): Confirm sends Enter an
   await page.waitForSelector("#prompt-card .pc-opt");
   const m = log.mark();
   await card(page).locator(".pc-opt", { hasText: "Confirm" }).click();
+  await waitFor(() => keysSent(m).length > 0, 4000);
+  assert.deepEqual(keysSent(m), ["enter"]);
+  await waitFor(async () => /cleared/i.test(await status(page)), 8000);
+  assert.deepEqual(page.errors, []);
+  await page.close();
+});
+
+test("multi-select: a typed answer is confirmed by its tick, Submit tabs to the review, the review sends Enter", async () => {
+  // O7, O8
+  show(fixture("opencode2-multi-76.ansi"), fixture("opencode2-multi-typed-76.ansi"));
+  const p = await waitPrompt((p) => p.multi && p.options.some((o) => o.submit));
+  assert.deepEqual(p.options.map((o) => [o.label, o.keys.join(" "), !!o.submit]),
+    [["Logging", "1", false], ["Metrics", "2", false], ["Tracing", "3", false], ["Type your own answer", "4", false], ["Submit", "tab enter", true]]);
+  assert.deepEqual(p.tabs.map((t) => (t.current ? "*" : "") + t.label), ["*Features", "Confirm"]);
+  let m = log.mark();
+  let r = await post(url, "/api/thread/alpha/t-0003/answer", { sig: p.sig, option: 3, text: "Profiling" });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.equal(r.json.after, "toggled");
+  assert.deepEqual(keysSent(m), ["4", "enter --text=Profiling"]);
+
+  show(fixture("opencode2-multi-typed-76.ansi"), fixture("opencode2-multi-review-76.ansi"));
+  const q = await waitPrompt((q) => q.options[3]?.checked === true);
+  m = log.mark();
+  r = await post(url, "/api/thread/alpha/t-0003/answer", { sig: q.sig, option: 4 });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.deepEqual(keysSent(m), ["tab enter"]);
+
+  const rv = await waitPrompt((x) => x.question === "Submit your answers?");
+  assert.match(rv.detail, /Features: Logging, Metrics/);
+  const page = await open();
+  await page.waitForSelector("#prompt-card .pc-opt");
+  assert.deepEqual(await card(page).locator(".pc-opt .lbl").allInnerTexts(), ["Submit"]);
+  await page.screenshot({ path: join(artifacts, "opencode-multi-review-76.png") });
+  show(fixture("opencode2-multi-review-76.ansi"), CLEARED);
+  m = log.mark();
+  await card(page).locator(".pc-opt", { hasText: "Submit" }).click();
   await waitFor(() => keysSent(m).length > 0, 4000);
   assert.deepEqual(keysSent(m), ["enter"]);
   await waitFor(async () => /cleared/i.test(await status(page)), 8000);

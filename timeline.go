@@ -26,7 +26,7 @@ import (
 // TLEvent is one entry of a thread's timeline.
 type TLEvent struct {
 	At      string `json:"at"`
-	Type    string `json:"type"` // started, progress, report, pr-opened, pr-updated, pr-failing, pr-merged, pr-closed, idle, waiting, blocked, prompted, resolved, warn, other
+	Type    string `json:"type"` // started, progress, newwork, report, pr-opened, pr-updated, pr-failing, pr-merged, pr-closed, idle, waiting, blocked, prompted, resolved, warn, other
 	Label   string `json:"label"`
 	Text    string `json:"text,omitempty"`
 	Percent int    `json:"percent,omitempty"`

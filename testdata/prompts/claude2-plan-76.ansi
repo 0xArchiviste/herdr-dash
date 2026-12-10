@@ -1,0 +1,37 @@
+
+[0m[38;2;153;153;153m  ⎿  /plan to preview[0m
+[0m[38;2;177;185;249m▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔[0m
+   [0m[1m[38;2;177;185;249mReady to code?[0m
+   [0m[38;2;153;153;153mHere is Claude's plan:[0m
+
+  [0m[38;2;80;80;80m╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌[0m
+   [0m[1m[3m[4mPlan: Add README.md[0m
+
+   [0m[1mContext[0m
+
+   The project has no README. Add a minimal [0m[38;2;177;185;249mREADME.md [0mat the repo root
+   (/home/dev/code/demo-app) containing the
+   single line [0m[38;2;177;185;249mDemo app[0m.
+
+   [0m[1mSteps[0m
+
+   1. Check the repo root for an existing [0m[38;2;177;185;249mREADME.md [0mso nothing is
+      overwritten.
+   2. Create [0m[38;2;177;185;249mREADME.md [0mcontaining exactly one line: [0m[38;2;177;185;249mDemo app[0m.
+   3. Verify by reading the file back and confirming its content.
+
+   [0m[1mVerification[0m
+
+   Read [0m[38;2;177;185;249mREADME.md [0mand confirm it holds only [0m[38;2;177;185;249mDemo app[0m; [0m[38;2;177;185;249mgit status [0mshould
+   show it as a new untracked file.
+  [0m[38;2;80;80;80m╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌[0m
+
+  [0m[38;2;177;185;249m──────────────────────────────────────────────────────────────────────[0m
+   Would you like to proceed?
+
+   [0m[38;2;177;185;249m❯ [0m[38;2;153;153;153m1. [0m[38;2;177;185;249mYes, and use auto mode[0m
+     [0m[38;2;153;153;153m2. [0mYes, manually approve edits
+     [0m[38;2;153;153;153m3. Tell Claude what to change[0m
+        [0m[38;2;153;153;153mshift+tab to approve with this feedback[0m
+
+   [0m[38;2;153;153;153mctrl+g to edit in Vim · …2-0000-0000-000000000000.md · esc to cancel[0m

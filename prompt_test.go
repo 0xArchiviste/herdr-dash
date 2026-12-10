@@ -137,6 +137,36 @@ func TestParsePrompt(t *testing.T) {
 		{file: "codex-trust-wrapped.txt", agent: "codex", kind: "trust", harness: "codex",
 			subject: "/srv/demo-workspaces/agents/ws-0042/pane-scratch-0123456789abcdef0123456789abcdef/demo",
 			opts:    []wantOpt{{label: "Trust and continue", keys: "enter", cur: true, always: true}, {label: "Back to Agent Command Center", keys: "down enter"}}},
+		// Codex 0.164 (seen live at 76 and 120 columns): an "Environment:"
+		// line, and a reason that asks a question of its own ("Reason: Do you
+		// want to allow …?"), wrapped at 76 columns. The question is still
+		// the request's, the reason its description.
+		{file: "codex2-command-76.ansi", agent: "codex", kind: "permission", harness: "codex", title: "Run command",
+			q: "Would you like to run the following command?", subject: "mkdir -p build && echo hi > build/out.txt",
+			desc:    "Do you want to allow creating the build directory and writing hi to build/out.txt?",
+			summary: "Permission: Run command mkdir -p build && echo hi > build/out.txt",
+			opts: []wantOpt{{label: "Yes, proceed", keys: "1", cur: true},
+				{label: "Yes, and don't ask again for commands that start with `mkdir -p build && echo hi > build/out.txt`", keys: "2", always: true},
+				{label: "No, and tell Codex what to do differently", keys: "3", text: "optional"}}},
+		{file: "codex2-command-120.ansi", agent: "codex", kind: "permission", harness: "codex", title: "Run command",
+			q: "Would you like to run the following command?", subject: "mkdir -p build && echo hi > build/out.txt",
+			desc: "Do you approve creating the build directory and writing hi to build/out.txt?",
+			opts: []wantOpt{{label: "Yes, proceed", keys: "1", cur: true},
+				{label: "Yes, and don't ask again for commands that start with `mkdir -p build && echo hi > build/out.txt`", keys: "2", always: true},
+				{label: "No, and tell Codex what to do differently", keys: "3", text: "optional"}}},
+		// Codex 0.164's edit approval: the diff sits above the question, under
+		// "• Edited notes.txt (+1 -1)", and the file is named on a
+		// "Destination:" line. At 120 columns the diff is far above the
+		// prompt, out of its header.
+		{file: "codex2-edit-76.ansi", agent: "codex", kind: "permission", harness: "codex", title: "Edit files",
+			q: "Would you like to make the following edits?", subject: "/home/dev/code/demo-app/notes.txt", desc: "Apply proposed file edits",
+			detail: "1 -hello\n1 +goodbye", summary: "Permission: Edit files /home/dev/code/demo-app/notes.txt",
+			opts: []wantOpt{{label: "Yes, proceed", keys: "1", cur: true}, {label: "Yes, and don't ask again for these files", keys: "2", always: true},
+				{label: "No, and tell Codex what to do differently", keys: "3", text: "optional"}}},
+		{file: "codex2-edit-120.ansi", agent: "codex", kind: "permission", harness: "codex", title: "Edit files",
+			q: "Would you like to make the following edits?", subject: "/home/dev/code/demo-app/notes.txt", desc: "Apply proposed file edits",
+			opts: []wantOpt{{label: "Yes, proceed", keys: "1", cur: true}, {label: "Yes, and don't ask again for these files", keys: "2", always: true},
+				{label: "No, and tell Codex what to do differently", keys: "3", text: "optional"}}},
 		{file: "codex-command.txt", agent: "codex", kind: "permission", harness: "codex", title: "Run command",
 			q: "Would you like to run the following command?", subject: "printf 'hi\\n' > out.txt",
 			summary: "Permission: Run command printf 'hi\\n' > out.txt",
@@ -495,6 +525,53 @@ func TestParsePromptInteractive(t *testing.T) {
 			detail: "Plan: add README.md\n\nContext\n\nThe repo has no README. Add a minimal one containing the line \"Poster demo\".",
 			opts: []opt{{label: "Yes, and use auto mode", keys: "1", cur: true, always: true}, {label: "Yes, manually approve edits", keys: "2"},
 				{label: "Tell Claude what to change", keys: "3", text: "required", textKeys: "3"}}},
+		// Claude Code 2.1.345 (seen live at 76 and 120 columns): footers in
+		// lower case ("tab to amend · ctrl+x r to report unwanted prompt ·
+		// esc to cancel"), question tabs as "Ask  Features   Region   Submit"
+		// with the current one in reverse video and done ones ticked after
+		// the label, a "Next" row instead of "Submit", a header "Ask · Topic"
+		// over a single question, a review step with no question line, and a
+		// plan approval that asks "Would you like to proceed?".
+		{file: "claude2-bash-76.ansi", kind: "permission", title: "Bash command", q: "Do you want to proceed?", cancel: "esc",
+			opts: []opt{{label: "Yes", keys: "1", cur: true, text: "optional", textKeys: "tab"},
+				{label: "Yes, and don't ask again for mkdir -p build/out and touch build/out/marker-file-for-the-audit.txt commands in /home/dev/code/demo-app", keys: "2", always: true},
+				{label: "Yes, and switch to auto mode", keys: "3", always: true},
+				{label: "No", keys: "4", text: "optional", textKeys: "down down down tab"}}},
+		{file: "claude2-bash-amend-typed-76.ansi", kind: "permission", title: "Bash command", q: "Do you want to proceed?", focused: true, sameSig: "claude2-bash-76.ansi",
+			opts: []opt{{label: "Yes", keys: "enter", cur: true, text: "optional", draft: "use a different name"},
+				{label: "Yes, and don't ask again for mkdir -p build/out and touch build/out/marker-file-for-the-audit.txt commands in /home/dev/code/demo-app", keys: "down enter", always: true},
+				{label: "Yes, and switch to auto mode", keys: "down down enter", always: true},
+				{label: "No", keys: "down down down enter", text: "optional"}}},
+		{file: "claude2-edit-120.ansi", kind: "permission", title: "Edit file", q: "Do you want to make this edit to notes.txt?", detail: "1 +goodbye", cancel: "esc",
+			opts: []opt{{label: "Yes", keys: "1", cur: true, text: "optional", textKeys: "tab"},
+				{label: "Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)", keys: "2", always: true},
+				{label: "No", keys: "3", text: "optional", textKeys: "down down tab"}}},
+		{file: "claude2-question-76.ansi", kind: "question", title: "Database", q: "Which database should we use?", cancel: "esc",
+			opts: []opt{{label: "Postgres", keys: "1", cur: true}, {label: "SQLite", keys: "2"}, {label: "MySQL", keys: "3"},
+				{label: "Type something else", keys: "4", text: "required", textKeys: "4"}}},
+		{file: "claude2-multi-76.ansi", kind: "question", q: "Which features do you want to enable?", multi: true,
+			tabs: "*Features Region Submit", cancel: "esc", next: "right",
+			opts: []opt{{label: "Logging", keys: "1", check: "off", cur: true}, {label: "Metrics", keys: "2", check: "off"}, {label: "Tracing", keys: "3", check: "off"},
+				{label: "Type something else", keys: "4", check: "off", text: "required", textKeys: "down down down"},
+				{label: "Next", keys: "down down down down enter", submit: true}}},
+		{file: "claude2-multi-other-typed-120.ansi", kind: "question", q: "Which features do you want to enable?", multi: true, focused: true,
+			tabs: "*+Features Region Submit",
+			opts: []opt{{label: "Logging", keys: "up up up space", check: "off"}, {label: "Metrics", keys: "up up space", check: "off"}, {label: "Tracing", keys: "up space", check: "off"},
+				{label: "Type something", keys: "enter", check: "on", text: "required", draft: "Profiling", cur: true},
+				{label: "Next", keys: "down enter", submit: true}}},
+		{file: "claude2-multi-tab2-76.ansi", kind: "question", q: "Which region?", tabs: "+Features *Region Submit", cancel: "esc", prev: "left", next: "right",
+			opts: []opt{{label: "EU", keys: "1", cur: true}, {label: "US", keys: "2"}, {label: "Type something else", keys: "3", text: "required", textKeys: "3"}}},
+		{file: "claude2-multi-review-76.ansi", kind: "question", q: "Submit your answers?", detail: "Features:  Logging, Tracing\nRegion:    EU",
+			tabs: "+Features +Region *Submit", cancel: "esc", prev: "left",
+			opts: []opt{{label: "Submit answers", keys: "1", cur: true}, {label: "Cancel", keys: "2"}}},
+		{file: "claude2-plan-76.ansi", kind: "plan", title: "Plan", q: "Would you like to proceed?", detail: "Plan: Add README.md", cancel: "esc",
+			opts: []opt{{label: "Yes, and use auto mode", keys: "1", cur: true, always: true}, {label: "Yes, manually approve edits", keys: "2"},
+				{label: "Tell Claude what to change", keys: "3", text: "required", textKeys: "3"}}},
+		// At 120 columns the plan's top is above the live read: still a plan
+		// (the poll then reads it whole, longPrompt).
+		{file: "claude2-plan-120.ansi", kind: "plan", title: "Plan", q: "Would you like to proceed?", cancel: "esc",
+			opts: []opt{{label: "Yes, and use auto mode", keys: "1", cur: true, always: true}, {label: "Yes, manually approve edits", keys: "2"},
+				{label: "Tell Claude what to change", keys: "3", text: "required", textKeys: "3"}}},
 		{file: "claude-plan-feedback.txt", kind: "plan", title: "Plan", focused: true, sameSig: "claude-plan.txt",
 			detail: "- Put the single line Poster demo in it.",
 			opts: []opt{{label: "Yes, and use auto mode", keys: "up up enter", always: true}, {label: "Yes, manually approve edits", keys: "up enter"},
@@ -621,5 +698,98 @@ func TestPlanSummary(t *testing.T) {
 	p := ParsePrompt(string(b), "claude")
 	if p == nil || p.Summary != "Plan: add README.md" {
 		t.Fatalf("got %+v", p)
+	}
+}
+
+// opencode 1.18 (seen live at 76 columns): a question's own box is the bar
+// block around its menu. The transcript above it (the model line, earlier
+// messages, also drawn in bars) is not the question's detail, and its
+// footer's "esc dismiss" is offered as Esc.
+func TestParsePromptOpencodeQuestionBox(t *testing.T) {
+	b, err := os.ReadFile("testdata/prompts/opencode2-question-76.ansi")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := ParsePrompt(string(b), "opencode")
+	if p == nil || p.Kind != "question" || p.Question != "Which database should we use?" {
+		t.Fatalf("got %+v", p)
+	}
+	for _, junk := range []string{"Build", "GPT", "Use the edit tool", "Asked 1 question", "Preparing patch"} {
+		if strings.Contains(p.Detail, junk) {
+			t.Errorf("detail %q holds the transcript (%q)", p.Detail, junk)
+		}
+	}
+	if strings.Join(p.Cancel, " ") != "esc" {
+		t.Errorf("cancel = %q, want esc", p.Cancel)
+	}
+	var labels []string
+	for _, o := range p.Options {
+		labels = append(labels, o.Label+":"+strings.Join(o.Keys, " "))
+	}
+	if got := strings.Join(labels, "|"); got != "Postgres:1|SQLite:2|MySQL:3|Type your own answer:4" {
+		t.Errorf("options %q", got)
+	}
+}
+
+// opencode 1.18's multi-select (seen live at 76 columns): digits tick rows,
+// a row's digit opens "Type your own answer" (Enter then ticks it), and the
+// answers are sent from a last "Confirm" tab: Tab to it, then Enter on its
+// review. Ways it could fail: no way to submit from Dash; the tab line read
+// as the question's detail; the review screen not seen as a prompt (the card
+// vanishes with the answers unsent); text typed without opening the field.
+func TestParsePromptOpencodeMulti(t *testing.T) {
+	read := func(f string) *Prompt {
+		t.Helper()
+		b, err := os.ReadFile("testdata/prompts/" + f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ParsePrompt(string(b), "opencode")
+	}
+	tabs := func(p *Prompt) string {
+		var s []string
+		for _, tb := range p.Tabs {
+			l := tb.Label
+			if tb.Current {
+				l = "*" + l
+			}
+			s = append(s, l)
+		}
+		return strings.Join(s, " ")
+	}
+	p := read("opencode2-multi-76.ansi")
+	if p == nil || !p.Multi || p.Question != "Which features should we enable? (select all that apply)" {
+		t.Fatalf("got %+v", p)
+	}
+	if strings.Contains(p.Detail, "Confirm") {
+		t.Errorf("tab line in detail %q", p.Detail)
+	}
+	if got := tabs(p); got != "*Features Confirm" {
+		t.Errorf("tabs = %q", got)
+	}
+	var got []string
+	for _, o := range p.Options {
+		s := o.Label + ":" + strings.Join(o.Keys, " ")
+		if o.Text != "" {
+			s += " text:" + strings.Join(o.TextKeys, " ") + ">" + strings.Join(o.TextThen, " ")
+		}
+		if o.Submit {
+			s += " submit"
+		}
+		got = append(got, s)
+	}
+	want := "Logging:1|Metrics:2|Tracing:3|Type your own answer:4 text:4>enter|Submit:tab enter submit"
+	if strings.Join(got, "|") != want {
+		t.Errorf("options\n got %s\nwant %s", strings.Join(got, "|"), want)
+	}
+	r := read("opencode2-multi-review-76.ansi")
+	if r == nil {
+		t.Fatal("the review step is not a prompt: the answers cannot be sent from Dash")
+	}
+	if r.Kind != "question" || r.Question != "Submit your answers?" || !strings.Contains(r.Detail, "Features: Logging, Metrics") || tabs(r) != "Features *Confirm" {
+		t.Errorf("review %+v", r)
+	}
+	if len(r.Options) != 1 || !r.Options[0].Submit || strings.Join(r.Options[0].Keys, " ") != "enter" || strings.Join(r.Cancel, " ") != "esc" {
+		t.Errorf("review options %+v cancel %v", r.Options, r.Cancel)
 	}
 }
