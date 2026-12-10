@@ -268,12 +268,14 @@ test("demo graph: hub names always readable, few thread labels, no collisions", 
   const key = "nebula-api/t-0001";
   const vis = () => page.evaluate((k) => { const e = document.querySelector(`svg text.label[data-key="${k}"]`); return !!e && getComputedStyle(e).visibility !== "hidden" && +getComputedStyle(e).opacity > 0.5; }, key);
   assert.equal(await vis(), false, "a working thread is not labelled by default");
-  const c = await page.locator(`svg g.node[data-key="${key}"] .core`).boundingBox();
-  await page.mouse.move(c.x + c.width / 2, c.y + c.height / 2);
-  await waitFor(vis, 3000);
+  // The layout may still drift under load: hover where the node is now,
+  // again on each try, so a node that moved is not a miss.
+  const core = page.locator(`svg g.node[data-key="${key}"] .core`);
+  const centre = async () => { const c = await core.boundingBox(); return [c.x + c.width / 2, c.y + c.height / 2]; };
+  await waitFor(async () => { await page.mouse.move(...(await centre())); return vis(); }, 3000);
   await page.mouse.move(5, 300);
   await waitFor(async () => !(await vis()), 3000);
-  await page.mouse.click(c.x + c.width / 2, c.y + c.height / 2);
+  await page.mouse.click(...(await centre()));
   await page.waitForSelector("#panel.open");
   await page.mouse.move(5, 300);
   await waitFor(vis, 3000);
