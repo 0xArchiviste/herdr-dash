@@ -1,0 +1,60 @@
+   1. [0m[1mCreate the file. [0mWrite [0m[38;2;177;185;249mREADME.md [0mat the repository root with exactly one line, [0m[38;2;177;185;249mDemo app[0m, followed by a
+      trailing newline.
+   2. [0m[1mCheck it. [0mRead the file back to confirm it holds that line and nothing else.
+   3. [0m[1mLeave it uncommitted. [0mDo not commit or push unless the user asks.
+
+   [0m[1mCritical files[0m
+
+   - [0m[38;2;177;185;249mREADME.md [0m(new, repository root)
+
+   [0m[1mVerification[0m
+
+   - [0m[38;2;177;185;249mcat README.md [0mprints [0m[38;2;177;185;249mDemo app[0m.
+   - [0m[38;2;177;185;249mgit status [0mshows [0m[38;2;177;185;249mREADME.md [0mas the only new untracked file, apart from the existing [0m[38;2;177;185;249mnotes.txt[0m.
+  [0m[38;2;80;80;80m╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌[0m
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  [0m[38;2;177;185;249m──────────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+   Would you like to proceed?
+
+   [0m[38;2;177;185;249m❯ [0m[38;2;153;153;153m1. [0m[38;2;177;185;249mYes, and use auto mode[0m
+     [0m[38;2;153;153;153m2. [0mYes, manually approve edits
+     [0m[38;2;153;153;153m3. Tell Claude what to change[0m
+        [0m[38;2;153;153;153mshift+tab to approve with this feedback[0m
+
+   [0m[38;2;153;153;153mctrl+g to edit in Vim · ~/…/partitioned-swimming-wind-of-00000000-0000-0000-0000-000000000000.md · esc to cancel[0m

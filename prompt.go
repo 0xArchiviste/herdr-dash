@@ -377,7 +377,7 @@ func numberedPrompt(ls []pline, pv *preview) *Prompt {
 			start = i
 			continue
 		}
-		if sepRe.MatchString(t) || strings.TrimSpace(t) == "Submit" || indent(t) > indent(ls[start].text) {
+		if ok, _, _ := submitRow(t); sepRe.MatchString(t) || ok || indent(t) > indent(ls[start].text) {
 			continue
 		}
 		break
@@ -411,8 +411,8 @@ func numberedPrompt(ls []pline, pv *preview) *Prompt {
 			rows = append(rows, row{opt: o, raw: raw, num: n, cursor: m[2] != "", line: i})
 			continue
 		}
-		if strings.TrimSpace(t) == "Submit" {
-			rows = append(rows, row{submit: true, cursor: strings.HasPrefix(strings.TrimSpace(t), "❯"), line: i})
+		if ok, label, cur := submitRow(t); ok {
+			rows = append(rows, row{submit: true, cursor: cur, line: i, raw: label})
 			continue
 		}
 		if sepRe.MatchString(t) || len(rows) == 0 || rows[len(rows)-1].opt == nil {
@@ -438,12 +438,17 @@ func numberedPrompt(ls []pline, pv *preview) *Prompt {
 	}
 	p := &Prompt{Multi: multi, Notes: pv != nil}
 	header(p, ls, start)
-	if p.Kind == "question" && planRe.MatchString(p.Question) {
-		p.Kind, p.Title = "plan", "Plan"
+	if p.Kind == "question" && planRe.MatchString(p.Question) || (p.Kind == "question" || p.Kind == "permission") && planMenu(rows) {
+		p.Kind, p.Title, p.Subject, p.Desc = "plan", "Plan", "", ""
 		p.Detail = planText(ls, start)
 	}
 	if p.Kind == "question" {
 		p.Tabs = tabsAbove(ls, start)
+	}
+	// Claude 2.1.345's review step has no question line: the answers sit
+	// over "Submit answers" / "Cancel".
+	if p.Kind == "question" && !strings.HasSuffix(p.Question, "?") && len(rows) > 0 && rows[0].opt != nil && rows[0].opt.Label == "Submit answers" {
+		p.Question, p.Detail = "Submit your answers?", reviewText(ls, start)
 	}
 	menuKeys(p, rows, footerText(ls, end), pv)
 	return p
@@ -473,9 +478,13 @@ func footerText(ls []pline, last int) string {
 //   - while a field has the keyboard, digits, Tab, Esc and left/right go
 //     into the text: only up/down (and Enter) still drive the menu.
 func menuKeys(p *Prompt, rows []row, footer string, pv *preview) {
-	vim := strings.Contains(footer, "ctrl+g to edit in Vim")
-	tabAmend := strings.Contains(footer, "Tab to amend")
-	claudePerm := p.Kind == "permission" && strings.HasPrefix(footer, "Esc to cancel")
+	// Claude Code 2.1.345 writes its footers in lower case and adds "ctrl+x
+	// r to report unwanted prompt" before "esc to cancel".
+	lf := strings.ToLower(footer)
+	vim := strings.Contains(lf, "ctrl+g to edit in vim")
+	tabAmend := strings.Contains(lf, "tab to amend")
+	claudePerm := p.Kind == "permission" && (strings.HasPrefix(lf, "esc to cancel") || strings.HasPrefix(lf, "tab to amend") ||
+		strings.HasPrefix(lf, "ctrl+x r to report unwanted prompt"))
 	cur, first, lastOpt := -1, -1, -1
 	for i, r := range rows {
 		if r.cursor {
@@ -574,8 +583,8 @@ func menuKeys(p *Prompt, rows []row, footer string, pv *preview) {
 			if !p.Multi || cur < 0 || i < cur || i-cur+1 > maxKeys {
 				continue
 			}
-			p.Options = append(p.Options, PromptOption{Label: "Submit", Keys: append(repeat("down", i-cur), "enter"), Submit: true})
-			p.sigLabels = append(p.sigLabels, "Submit")
+			p.Options = append(p.Options, PromptOption{Label: r.raw, Keys: append(repeat("down", i-cur), "enter"), Submit: true})
+			p.sigLabels = append(p.sigLabels, r.raw)
 			continue
 		}
 		o := *r.opt
@@ -703,6 +712,9 @@ func tabsAbove(ls []pline, start int) []PromptTab {
 		if sepRe.MatchString(t) {
 			break
 		}
+		if tabs := askTabs(ls[i]); tabs != nil {
+			return tabs
+		}
 		ms := tabRe.FindAllStringSubmatch(t, -1)
 		if len(ms) == 0 || strings.TrimSpace(tabRe.ReplaceAllString(strings.NewReplacer("←", "", "→", "").Replace(t), "")) != "" {
 			continue
@@ -725,6 +737,79 @@ func tabsAbove(ls []pline, start int) []PromptTab {
 		return tabs
 	}
 	return nil
+}
+
+// submitRow reads a multi-select's closing row: "Submit", or "Next" when
+// more questions follow (Claude 2.1.345), highlighted or not.
+func submitRow(t string) (ok bool, label string, cursor bool) {
+	s := strings.TrimSpace(t)
+	if rest, found := strings.CutPrefix(s, "❯"); found {
+		s, cursor = strings.TrimSpace(rest), true
+	}
+	return s == "Submit" || s == "Next", s, cursor
+}
+
+// planMenu: the rows are a plan approval's, whatever the question says
+// (Claude 2.1.345 asks "Would you like to proceed?").
+func planMenu(rows []row) bool {
+	for _, r := range rows {
+		if r.opt != nil && (planTellRe.MatchString(r.opt.Label) || slicesHas(r.more, "shift+tab to approve with this feedback")) {
+			return true
+		}
+	}
+	return false
+}
+
+// reviewText is the answers a review step lists over its menu.
+func reviewText(ls []pline, start int) string {
+	var out []string
+	for i := start - 1; i >= 0 && i >= start-16; i-- {
+		t := ls[i].text
+		if sepRe.MatchString(t) || isTabLine(t) {
+			break
+		}
+		if s := strings.TrimSpace(t); s != "" {
+			out = append([]string{s}, out...)
+		}
+	}
+	return strings.Join(out, "\n")
+}
+
+var (
+	// Claude 2.1.345's question tabs: "Ask  Features ✔   Region   Submit".
+	askTabsRe = regexp.MustCompile(`^\s*Ask {2,}(\S.*)$`)
+	tabSplit  = regexp.MustCompile(` {2,}`)
+	reverseRe = regexp.MustCompile(`\x1b\[(?:[0-9;]*;)?7m([^\x1b]*)`)
+	// A header over a single question: "Ask · Database".
+	askHeadRe = regexp.MustCompile(`^\s*Ask · (\S.*?)\s*$`)
+)
+
+func isTabLine(t string) bool { return tabsRe.MatchString(t) || askTabsRe.MatchString(t) }
+
+// askTabs reads a tab line of Claude 2.1.345; the current tab is drawn in
+// reverse video.
+func askTabs(l pline) []PromptTab {
+	m := askTabsRe.FindStringSubmatch(l.text)
+	if m == nil {
+		return nil
+	}
+	cur := ""
+	if r := reverseRe.FindStringSubmatch(l.raw); r != nil {
+		cur = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(r[1]), "✔"))
+	}
+	var tabs []PromptTab
+	for _, f := range tabSplit.Split(strings.TrimSpace(m[1]), -1) {
+		label, done := strings.CutSuffix(f, " ✔")
+		label = strings.TrimSpace(label)
+		if label == "" {
+			continue
+		}
+		tabs = append(tabs, PromptTab{Label: label, Done: done, Current: cur != "" && label == cur})
+	}
+	if len(tabs) < 2 {
+		return nil
+	}
+	return tabs
 }
 
 // planText is the plan Claude shows above its approval menu: the lines
@@ -998,7 +1083,7 @@ func header(p *Prompt, ls []pline, start int) {
 	q0 := qi
 	for q0 > 0 {
 		prev := strings.TrimSpace(body[q0-1])
-		if prev == "" || dashRe.MatchString(body[q0-1]) || tabsRe.MatchString(prev) || strings.ContainsAny(prev[len(prev)-1:], ".?!:)") {
+		if prev == "" || dashRe.MatchString(body[q0-1]) || isTabLine(prev) || askHeadRe.MatchString(prev) || strings.ContainsAny(prev[len(prev)-1:], ".?!:)") {
 			break
 		}
 		q0--
@@ -1022,7 +1107,9 @@ func header(p *Prompt, ls []pline, start int) {
 		case inBox:
 			boxed = append(boxed, strings.TrimSpace(b))
 		case strings.TrimSpace(b) == "" || strings.HasPrefix(strings.TrimSpace(b), "Tip:"):
-		case tabsRe.MatchString(b) && p.Kind == "question":
+		case isTabLine(b) && p.Kind == "question":
+		case askHeadRe.MatchString(b) && p.Kind == "question":
+			p.Title = askHeadRe.FindStringSubmatch(b)[1]
 		default:
 			texts = append(texts, strings.TrimSpace(b))
 		}
@@ -1051,7 +1138,7 @@ func header(p *Prompt, ls []pline, start int) {
 		if p.Kind == "question" {
 			var keep []string
 			for _, b := range above {
-				if !tabsRe.MatchString(b) {
+				if !isTabLine(b) && !askHeadRe.MatchString(b) {
 					keep = append(keep, b)
 				}
 			}

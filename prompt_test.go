@@ -495,6 +495,53 @@ func TestParsePromptInteractive(t *testing.T) {
 			detail: "Plan: add README.md\n\nContext\n\nThe repo has no README. Add a minimal one containing the line \"Poster demo\".",
 			opts: []opt{{label: "Yes, and use auto mode", keys: "1", cur: true, always: true}, {label: "Yes, manually approve edits", keys: "2"},
 				{label: "Tell Claude what to change", keys: "3", text: "required", textKeys: "3"}}},
+		// Claude Code 2.1.345 (seen live at 76 and 120 columns): footers in
+		// lower case ("tab to amend · ctrl+x r to report unwanted prompt ·
+		// esc to cancel"), question tabs as "Ask  Features   Region   Submit"
+		// with the current one in reverse video and done ones ticked after
+		// the label, a "Next" row instead of "Submit", a header "Ask · Topic"
+		// over a single question, a review step with no question line, and a
+		// plan approval that asks "Would you like to proceed?".
+		{file: "claude2-bash-76.ansi", kind: "permission", title: "Bash command", q: "Do you want to proceed?", cancel: "esc",
+			opts: []opt{{label: "Yes", keys: "1", cur: true, text: "optional", textKeys: "tab"},
+				{label: "Yes, and don't ask again for mkdir -p build/out and touch build/out/marker-file-for-the-audit.txt commands in /home/dev/code/demo-app", keys: "2", always: true},
+				{label: "Yes, and switch to auto mode", keys: "3", always: true},
+				{label: "No", keys: "4", text: "optional", textKeys: "down down down tab"}}},
+		{file: "claude2-bash-amend-typed-76.ansi", kind: "permission", title: "Bash command", q: "Do you want to proceed?", focused: true, sameSig: "claude2-bash-76.ansi",
+			opts: []opt{{label: "Yes", keys: "enter", cur: true, text: "optional", draft: "use a different name"},
+				{label: "Yes, and don't ask again for mkdir -p build/out and touch build/out/marker-file-for-the-audit.txt commands in /home/dev/code/demo-app", keys: "down enter", always: true},
+				{label: "Yes, and switch to auto mode", keys: "down down enter", always: true},
+				{label: "No", keys: "down down down enter", text: "optional"}}},
+		{file: "claude2-edit-120.ansi", kind: "permission", title: "Edit file", q: "Do you want to make this edit to notes.txt?", detail: "1 +goodbye", cancel: "esc",
+			opts: []opt{{label: "Yes", keys: "1", cur: true, text: "optional", textKeys: "tab"},
+				{label: "Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)", keys: "2", always: true},
+				{label: "No", keys: "3", text: "optional", textKeys: "down down tab"}}},
+		{file: "claude2-question-76.ansi", kind: "question", title: "Database", q: "Which database should we use?", cancel: "esc",
+			opts: []opt{{label: "Postgres", keys: "1", cur: true}, {label: "SQLite", keys: "2"}, {label: "MySQL", keys: "3"},
+				{label: "Type something else", keys: "4", text: "required", textKeys: "4"}}},
+		{file: "claude2-multi-76.ansi", kind: "question", q: "Which features do you want to enable?", multi: true,
+			tabs: "*Features Region Submit", cancel: "esc", next: "right",
+			opts: []opt{{label: "Logging", keys: "1", check: "off", cur: true}, {label: "Metrics", keys: "2", check: "off"}, {label: "Tracing", keys: "3", check: "off"},
+				{label: "Type something else", keys: "4", check: "off", text: "required", textKeys: "down down down"},
+				{label: "Next", keys: "down down down down enter", submit: true}}},
+		{file: "claude2-multi-other-typed-120.ansi", kind: "question", q: "Which features do you want to enable?", multi: true, focused: true,
+			tabs: "*+Features Region Submit",
+			opts: []opt{{label: "Logging", keys: "up up up space", check: "off"}, {label: "Metrics", keys: "up up space", check: "off"}, {label: "Tracing", keys: "up space", check: "off"},
+				{label: "Type something", keys: "enter", check: "on", text: "required", draft: "Profiling", cur: true},
+				{label: "Next", keys: "down enter", submit: true}}},
+		{file: "claude2-multi-tab2-76.ansi", kind: "question", q: "Which region?", tabs: "+Features *Region Submit", cancel: "esc", prev: "left", next: "right",
+			opts: []opt{{label: "EU", keys: "1", cur: true}, {label: "US", keys: "2"}, {label: "Type something else", keys: "3", text: "required", textKeys: "3"}}},
+		{file: "claude2-multi-review-76.ansi", kind: "question", q: "Submit your answers?", detail: "Features:  Logging, Tracing\nRegion:    EU",
+			tabs: "+Features +Region *Submit", cancel: "esc", prev: "left",
+			opts: []opt{{label: "Submit answers", keys: "1", cur: true}, {label: "Cancel", keys: "2"}}},
+		{file: "claude2-plan-76.ansi", kind: "plan", title: "Plan", q: "Would you like to proceed?", detail: "Plan: Add README.md", cancel: "esc",
+			opts: []opt{{label: "Yes, and use auto mode", keys: "1", cur: true, always: true}, {label: "Yes, manually approve edits", keys: "2"},
+				{label: "Tell Claude what to change", keys: "3", text: "required", textKeys: "3"}}},
+		// At 120 columns the plan's top is above the live read: still a plan
+		// (the poll then reads it whole, longPrompt).
+		{file: "claude2-plan-120.ansi", kind: "plan", title: "Plan", q: "Would you like to proceed?", cancel: "esc",
+			opts: []opt{{label: "Yes, and use auto mode", keys: "1", cur: true, always: true}, {label: "Yes, manually approve edits", keys: "2"},
+				{label: "Tell Claude what to change", keys: "3", text: "required", textKeys: "3"}}},
 		{file: "claude-plan-feedback.txt", kind: "plan", title: "Plan", focused: true, sameSig: "claude-plan.txt",
 			detail: "- Put the single line Poster demo in it.",
 			opts: []opt{{label: "Yes, and use auto mode", keys: "up up enter", always: true}, {label: "Yes, manually approve edits", keys: "up enter"},
