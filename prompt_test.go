@@ -137,6 +137,36 @@ func TestParsePrompt(t *testing.T) {
 		{file: "codex-trust-wrapped.txt", agent: "codex", kind: "trust", harness: "codex",
 			subject: "/srv/demo-workspaces/agents/ws-0042/pane-scratch-0123456789abcdef0123456789abcdef/demo",
 			opts:    []wantOpt{{label: "Trust and continue", keys: "enter", cur: true, always: true}, {label: "Back to Agent Command Center", keys: "down enter"}}},
+		// Codex 0.164 (seen live at 76 and 120 columns): an "Environment:"
+		// line, and a reason that asks a question of its own ("Reason: Do you
+		// want to allow …?"), wrapped at 76 columns. The question is still
+		// the request's, the reason its description.
+		{file: "codex2-command-76.ansi", agent: "codex", kind: "permission", harness: "codex", title: "Run command",
+			q: "Would you like to run the following command?", subject: "mkdir -p build && echo hi > build/out.txt",
+			desc: "Do you want to allow creating the build directory and writing hi to build/out.txt?",
+			summary: "Permission: Run command mkdir -p build && echo hi > build/out.txt",
+			opts: []wantOpt{{label: "Yes, proceed", keys: "1", cur: true},
+				{label: "Yes, and don't ask again for commands that start with `mkdir -p build && echo hi > build/out.txt`", keys: "2", always: true},
+				{label: "No, and tell Codex what to do differently", keys: "3", text: "optional"}}},
+		{file: "codex2-command-120.ansi", agent: "codex", kind: "permission", harness: "codex", title: "Run command",
+			q: "Would you like to run the following command?", subject: "mkdir -p build && echo hi > build/out.txt",
+			desc: "Do you approve creating the build directory and writing hi to build/out.txt?",
+			opts: []wantOpt{{label: "Yes, proceed", keys: "1", cur: true},
+				{label: "Yes, and don't ask again for commands that start with `mkdir -p build && echo hi > build/out.txt`", keys: "2", always: true},
+				{label: "No, and tell Codex what to do differently", keys: "3", text: "optional"}}},
+		// Codex 0.164's edit approval: the diff sits above the question, under
+		// "• Edited notes.txt (+1 -1)", and the file is named on a
+		// "Destination:" line. At 120 columns the diff is far above the
+		// prompt, out of its header.
+		{file: "codex2-edit-76.ansi", agent: "codex", kind: "permission", harness: "codex", title: "Edit files",
+			q: "Would you like to make the following edits?", subject: "/home/dev/code/demo-app/notes.txt", desc: "Apply proposed file edits",
+			detail: "1 -hello\n1 +goodbye", summary: "Permission: Edit files /home/dev/code/demo-app/notes.txt",
+			opts: []wantOpt{{label: "Yes, proceed", keys: "1", cur: true}, {label: "Yes, and don't ask again for these files", keys: "2", always: true},
+				{label: "No, and tell Codex what to do differently", keys: "3", text: "optional"}}},
+		{file: "codex2-edit-120.ansi", agent: "codex", kind: "permission", harness: "codex", title: "Edit files",
+			q: "Would you like to make the following edits?", subject: "/home/dev/code/demo-app/notes.txt", desc: "Apply proposed file edits",
+			opts: []wantOpt{{label: "Yes, proceed", keys: "1", cur: true}, {label: "Yes, and don't ask again for these files", keys: "2", always: true},
+				{label: "No, and tell Codex what to do differently", keys: "3", text: "optional"}}},
 		{file: "codex-command.txt", agent: "codex", kind: "permission", harness: "codex", title: "Run command",
 			q: "Would you like to run the following command?", subject: "printf 'hi\\n' > out.txt",
 			summary: "Permission: Run command printf 'hi\\n' > out.txt",

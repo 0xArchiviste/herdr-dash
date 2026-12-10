@@ -96,6 +96,7 @@ var (
 	tabsRe     = regexp.MustCompile(`[☐☒✔]`)
 	pathRe     = regexp.MustCompile(`^\s*([~/][^\s]*)\s*$`)
 	codexFile  = regexp.MustCompile(`^\s*(\S+) \(\+\d+ -\d+\)\s*$`)
+	codexDiff  = regexp.MustCompile(`^\s{2,}\d+ [-+]`)
 )
 
 var trustPhrases = []string{
@@ -1058,10 +1059,30 @@ func header(p *Prompt, ls []pline, start int) {
 		}
 		return
 	}
+	// Codex's "Reason: …" may ask a question of its own and wrap: its lines
+	// are the request's description, never its question.
+	reason := map[int]bool{}
+	for i := 0; i < len(body); i++ {
+		if !strings.HasPrefix(strings.TrimSpace(body[i]), "Reason: ") {
+			continue
+		}
+		reason[i] = true
+		for j := i + 1; j < len(body); j++ {
+			s := strings.TrimSpace(body[j])
+			if s == "" || strings.HasPrefix(s, "$ ") || strings.HasPrefix(s, "Environment: ") || codexFile.MatchString(body[j]) || permQRe.MatchString(s) {
+				break
+			}
+			reason[j] = true
+			i = j
+		}
+	}
 	// The question: the last line ending in "?" (Claude asks right above
 	// the menu, Codex above its command), else the last text line.
 	qi := -1
 	for i := len(body) - 1; i >= 0; i-- {
+		if reason[i] {
+			continue
+		}
 		if strings.HasSuffix(strings.TrimSpace(body[i]), "?") {
 			qi = i
 			break
@@ -1069,7 +1090,7 @@ func header(p *Prompt, ls []pline, start int) {
 	}
 	if qi < 0 {
 		for i := len(body) - 1; i >= 0; i-- {
-			if s := strings.TrimSpace(body[i]); s != "" && !dashRe.MatchString(body[i]) {
+			if s := strings.TrimSpace(body[i]); s != "" && !dashRe.MatchString(body[i]) && !reason[i] {
 				qi = i
 				break
 			}
@@ -1099,6 +1120,7 @@ func header(p *Prompt, ls []pline, start int) {
 	// between dashed rules. Its question tabs are not a title.
 	var texts []string
 	var boxed []string
+	var diff []string // Codex 0.164 shows an edit's diff above its question
 	inBox := false
 	for _, b := range above {
 		switch {
@@ -1106,6 +1128,9 @@ func header(p *Prompt, ls []pline, start int) {
 			inBox = !inBox
 		case inBox:
 			boxed = append(boxed, strings.TrimSpace(b))
+		case diffRe.MatchString(b) || codexDiff.MatchString(b):
+			diff = append(diff, strings.TrimSpace(b))
+		case strings.TrimSpace(b) == "+ Show details" || strings.TrimSpace(b) == "⋮":
 		case strings.TrimSpace(b) == "" || strings.HasPrefix(strings.TrimSpace(b), "Tip:"):
 		case isTabLine(b) && p.Kind == "question":
 		case askHeadRe.MatchString(b) && p.Kind == "question":
@@ -1150,12 +1175,18 @@ func header(p *Prompt, ls []pline, start int) {
 	// Codex: the command ("$ ...") or the edited file and its diff come
 	// after the question.
 	var rest []string
-	for _, b := range after {
+	for k, b := range after {
 		s := strings.TrimSpace(b)
 		switch {
 		case s == "":
 		case strings.HasPrefix(s, "Reason: "):
 			p.Desc = strings.TrimPrefix(s, "Reason: ")
+		case strings.HasPrefix(s, "Description: ") && p.Desc == "":
+			p.Desc = strings.TrimPrefix(s, "Description: ")
+		case strings.HasPrefix(s, "Destination: ") && p.Subject == "":
+			p.Subject = strings.TrimPrefix(s, "Destination: ")
+		case reason[qi+1+k]:
+			p.Desc += " " + s // the reason, wrapped
 		case strings.HasPrefix(s, "$ ") && p.Subject == "":
 			p.Subject = strings.TrimPrefix(s, "$ ")
 		case codexFile.MatchString(b) && p.Subject == "":
@@ -1163,6 +1194,9 @@ func header(p *Prompt, ls []pline, start int) {
 		default:
 			rest = append(rest, s)
 		}
+	}
+	if len(diff) > 0 && p.Kind == "permission" {
+		rest = append(diff, rest...)
 	}
 	if len(rest) > 0 {
 		p.Detail = strings.TrimSpace(p.Detail + "\n" + strings.Join(rest, "\n"))
