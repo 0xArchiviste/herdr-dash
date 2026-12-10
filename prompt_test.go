@@ -143,7 +143,7 @@ func TestParsePrompt(t *testing.T) {
 		// the request's, the reason its description.
 		{file: "codex2-command-76.ansi", agent: "codex", kind: "permission", harness: "codex", title: "Run command",
 			q: "Would you like to run the following command?", subject: "mkdir -p build && echo hi > build/out.txt",
-			desc: "Do you want to allow creating the build directory and writing hi to build/out.txt?",
+			desc:    "Do you want to allow creating the build directory and writing hi to build/out.txt?",
 			summary: "Permission: Run command mkdir -p build && echo hi > build/out.txt",
 			opts: []wantOpt{{label: "Yes, proceed", keys: "1", cur: true},
 				{label: "Yes, and don't ask again for commands that start with `mkdir -p build && echo hi > build/out.txt`", keys: "2", always: true},
@@ -698,5 +698,98 @@ func TestPlanSummary(t *testing.T) {
 	p := ParsePrompt(string(b), "claude")
 	if p == nil || p.Summary != "Plan: add README.md" {
 		t.Fatalf("got %+v", p)
+	}
+}
+
+// opencode 1.18 (seen live at 76 columns): a question's own box is the bar
+// block around its menu. The transcript above it (the model line, earlier
+// messages, also drawn in bars) is not the question's detail, and its
+// footer's "esc dismiss" is offered as Esc.
+func TestParsePromptOpencodeQuestionBox(t *testing.T) {
+	b, err := os.ReadFile("testdata/prompts/opencode2-question-76.ansi")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := ParsePrompt(string(b), "opencode")
+	if p == nil || p.Kind != "question" || p.Question != "Which database should we use?" {
+		t.Fatalf("got %+v", p)
+	}
+	for _, junk := range []string{"Build", "GPT", "Use the edit tool", "Asked 1 question", "Preparing patch"} {
+		if strings.Contains(p.Detail, junk) {
+			t.Errorf("detail %q holds the transcript (%q)", p.Detail, junk)
+		}
+	}
+	if strings.Join(p.Cancel, " ") != "esc" {
+		t.Errorf("cancel = %q, want esc", p.Cancel)
+	}
+	var labels []string
+	for _, o := range p.Options {
+		labels = append(labels, o.Label+":"+strings.Join(o.Keys, " "))
+	}
+	if got := strings.Join(labels, "|"); got != "Postgres:1|SQLite:2|MySQL:3|Type your own answer:4" {
+		t.Errorf("options %q", got)
+	}
+}
+
+// opencode 1.18's multi-select (seen live at 76 columns): digits tick rows,
+// a row's digit opens "Type your own answer" (Enter then ticks it), and the
+// answers are sent from a last "Confirm" tab: Tab to it, then Enter on its
+// review. Ways it could fail: no way to submit from Dash; the tab line read
+// as the question's detail; the review screen not seen as a prompt (the card
+// vanishes with the answers unsent); text typed without opening the field.
+func TestParsePromptOpencodeMulti(t *testing.T) {
+	read := func(f string) *Prompt {
+		t.Helper()
+		b, err := os.ReadFile("testdata/prompts/" + f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ParsePrompt(string(b), "opencode")
+	}
+	tabs := func(p *Prompt) string {
+		var s []string
+		for _, tb := range p.Tabs {
+			l := tb.Label
+			if tb.Current {
+				l = "*" + l
+			}
+			s = append(s, l)
+		}
+		return strings.Join(s, " ")
+	}
+	p := read("opencode2-multi-76.ansi")
+	if p == nil || !p.Multi || p.Question != "Which features should we enable? (select all that apply)" {
+		t.Fatalf("got %+v", p)
+	}
+	if strings.Contains(p.Detail, "Confirm") {
+		t.Errorf("tab line in detail %q", p.Detail)
+	}
+	if got := tabs(p); got != "*Features Confirm" {
+		t.Errorf("tabs = %q", got)
+	}
+	var got []string
+	for _, o := range p.Options {
+		s := o.Label + ":" + strings.Join(o.Keys, " ")
+		if o.Text != "" {
+			s += " text:" + strings.Join(o.TextKeys, " ") + ">" + strings.Join(o.TextThen, " ")
+		}
+		if o.Submit {
+			s += " submit"
+		}
+		got = append(got, s)
+	}
+	want := "Logging:1|Metrics:2|Tracing:3|Type your own answer:4 text:4>enter|Submit:tab enter submit"
+	if strings.Join(got, "|") != want {
+		t.Errorf("options\n got %s\nwant %s", strings.Join(got, "|"), want)
+	}
+	r := read("opencode2-multi-review-76.ansi")
+	if r == nil {
+		t.Fatal("the review step is not a prompt: the answers cannot be sent from Dash")
+	}
+	if r.Kind != "question" || r.Question != "Submit your answers?" || !strings.Contains(r.Detail, "Features: Logging, Metrics") || tabs(r) != "Features *Confirm" {
+		t.Errorf("review %+v", r)
+	}
+	if len(r.Options) != 1 || !r.Options[0].Submit || strings.Join(r.Options[0].Keys, " ") != "enter" || strings.Join(r.Cancel, " ") != "esc" {
+		t.Errorf("review options %+v cancel %v", r.Options, r.Cancel)
 	}
 }

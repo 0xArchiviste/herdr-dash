@@ -211,12 +211,12 @@ func ParsePrompt(screen, agent string) *Prompt {
 	ls = unwrap(ls)
 	var p *Prompt
 	numbered := func(ls []pline) *Prompt { return numberedPrompt(ls, pv) }
-	for _, f := range []func([]pline) *Prompt{buttonPrompt, numbered, cursorPrompt, ynPrompt} {
+	for _, f := range []func([]pline) *Prompt{buttonPrompt, numbered, cursorPrompt, ynPrompt, confirmReview} {
 		if p = f(ls); p != nil {
 			break
 		}
 	}
-	if p == nil || len(p.Options) < 2 && p.Kind != "confirm" {
+	if p == nil || len(p.Options) < 2 && p.Kind != "confirm" && !(len(p.Options) == 1 && p.Options[0].Submit) {
 		return nil
 	}
 	p.Harness = harness(agent, ls)
@@ -483,6 +483,10 @@ func menuKeys(p *Prompt, rows []row, footer string, pv *preview) {
 	// r to report unwanted prompt" before "esc to cancel".
 	lf := strings.ToLower(footer)
 	vim := strings.Contains(lf, "ctrl+g to edit in vim")
+	// opencode's multi-select: a row's digit ticks it (or opens its text
+	// field), Enter then ticks the typed answer, and the answers go from
+	// the last tab ("Confirm"): Tab there, then Enter.
+	ocMulti := p.Multi && strings.Contains(lf, "enter toggle")
 	tabAmend := strings.Contains(lf, "tab to amend")
 	claudePerm := p.Kind == "permission" && (strings.HasPrefix(lf, "esc to cancel") || strings.HasPrefix(lf, "tab to amend") ||
 		strings.HasPrefix(lf, "ctrl+x r to report unwanted prompt"))
@@ -565,10 +569,16 @@ func menuKeys(p *Prompt, rows []row, footer string, pv *preview) {
 		}
 	}
 	p.Focused = focused
-	if !focused && strings.Contains(strings.ToLower(footer), "esc to cancel") {
+	if !focused && (strings.Contains(lf, "esc to cancel") || strings.Contains(lf, "esc dismiss")) {
 		p.Cancel = []string{"esc"}
 	}
-	if p.Kind == "question" && !focused && len(p.Tabs) > 1 {
+	if p.Kind == "question" && !focused && len(p.Tabs) > 1 && ocMulti {
+		for i, t := range p.Tabs {
+			if t.Current && i < len(p.Tabs)-1 {
+				p.Next = []string{"tab"}
+			}
+		}
+	} else if p.Kind == "question" && !focused && len(p.Tabs) > 1 {
 		for i, t := range p.Tabs {
 			if t.Current && i > 0 {
 				p.Prev = []string{"left"}
@@ -660,6 +670,8 @@ func menuKeys(p *Prompt, rows []row, footer string, pv *preview) {
 				o.TextKeys = withKey(moves(d), "n")
 			case amend[i]:
 				o.TextKeys = withKey(moves(d), "tab")
+			case ocMulti:
+				o.TextKeys = append([]string{}, o.Keys...)
 			case p.Multi:
 				if d != 0 {
 					o.TextKeys = moves(d)
@@ -674,6 +686,18 @@ func menuKeys(p *Prompt, rows []row, footer string, pv *preview) {
 		}
 		p.Options = append(p.Options, o)
 		p.sigLabels = append(p.sigLabels, sigLabel)
+	}
+	if ocMulti && !focused {
+		cur := -1
+		for i, t := range p.Tabs {
+			if t.Current {
+				cur = i
+			}
+		}
+		if n := len(p.Tabs) - 1 - cur; cur >= 0 && n > 0 && n < maxKeys && p.Tabs[len(p.Tabs)-1].Label == "Confirm" {
+			p.Options = append(p.Options, PromptOption{Label: "Submit", Keys: append(repeat("tab", n), "enter"), Submit: true})
+			p.sigLabels = append(p.sigLabels, "Submit")
+		}
 	}
 }
 
@@ -714,6 +738,9 @@ func tabsAbove(ls []pline, start int) []PromptTab {
 			break
 		}
 		if tabs := askTabs(ls[i]); tabs != nil {
+			return tabs
+		}
+		if tabs := confirmTabs(ls[i]); tabs != nil {
 			return tabs
 		}
 		ms := tabRe.FindAllStringSubmatch(t, -1)
@@ -785,7 +812,78 @@ var (
 	askHeadRe = regexp.MustCompile(`^\s*Ask · (\S.*?)\s*$`)
 )
 
-func isTabLine(t string) bool { return tabsRe.MatchString(t) || askTabsRe.MatchString(t) }
+func isTabLine(t string) bool {
+	return tabsRe.MatchString(t) || askTabsRe.MatchString(t) || confirmTabsRe.MatchString(t)
+}
+
+// opencode's question tabs: "Features   Confirm", the current one on a
+// background of its own; the last tab reviews and sends the answers.
+var confirmTabsRe = regexp.MustCompile(`^\s*\S.*\S {2,}Confirm\s*$`)
+
+func confirmTabs(l pline) []PromptTab {
+	if !l.bar || !confirmTabsRe.MatchString(l.text) {
+		return nil
+	}
+	labels := tabSplit.Split(strings.TrimSpace(l.text), -1)
+	if len(labels) < 2 {
+		return nil
+	}
+	tabs := make([]PromptTab, len(labels))
+	bgs := make([]string, len(labels))
+	for i, lb := range labels {
+		tabs[i].Label = lb
+		bgs[i] = bgAt(l.raw, lb)
+	}
+	// The box's own background is where the bar is drawn.
+	if i := uniqueIdx(bgs, bgAt(l.raw, "┃")); i >= 0 {
+		tabs[i].Current = true
+	}
+	return tabs
+}
+
+// confirmReview reads opencode's last question tab: "Review", the answers,
+// and "enter submit".
+func confirmReview(ls []pline) *Prompt {
+	n := len(ls)
+	foot := -1
+	for i := n - 1; i >= 0 && i >= n-4; i-- {
+		if t := strings.ToLower(ls[i].text); strings.Contains(t, "enter submit") && strings.Contains(t, "esc dismiss") {
+			foot = i
+			break
+		}
+	}
+	if foot < 0 {
+		return nil
+	}
+	head := -1
+	for i := foot - 1; i >= 0 && i >= foot-20; i-- {
+		if !ls[i].bar {
+			break
+		}
+		if strings.TrimSpace(ls[i].text) == "Review" {
+			head = i
+			break
+		}
+	}
+	if head < 1 {
+		return nil
+	}
+	var tabs []PromptTab
+	for i := head - 1; i >= 0 && i >= head-3 && tabs == nil; i-- {
+		tabs = confirmTabs(ls[i])
+	}
+	if tabs == nil {
+		return nil
+	}
+	var answers []string
+	for _, l := range ls[head+1 : foot] {
+		if s := strings.TrimSpace(l.text); s != "" {
+			answers = append(answers, s)
+		}
+	}
+	return &Prompt{Kind: "question", Question: "Submit your answers?", Detail: strings.Join(answers, "\n"), Tabs: tabs, Cancel: []string{"esc"},
+		Options: []PromptOption{{Label: "Submit", Keys: []string{"enter"}, Submit: true}}}
+}
 
 // askTabs reads a tab line of Claude 2.1.345; the current tab is drawn in
 // reverse video.
@@ -1031,6 +1129,12 @@ func header(p *Prompt, ls []pline, start int) {
 	for i := start - 1; i >= top; i-- {
 		t := ls[i].text
 		if sepRe.MatchString(t) {
+			top = i + 1
+			break
+		}
+		// A menu in a bar box (opencode): the box is the prompt; the
+		// transcript above it is drawn in bars of its own, off the box.
+		if ls[start].bar && !ls[i].bar {
 			top = i + 1
 			break
 		}

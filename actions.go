@@ -893,8 +893,10 @@ var confirmWait = 3 * time.Second
 // ("typed"). "" when none of that happened in confirmWait.
 func (a *Actions) confirm(pane string, p *Prompt, req answerReq, last keyStep) string {
 	agent := a.col.paneAgent(pane)
+	// A multi-select row's tick: flipped by its keys, or by text typed into
+	// it and Enter (opencode).
 	var was *bool
-	if req.Action == "" && last.text == "" {
+	if req.Action == "" {
 		was = p.Options[req.Option].Checked
 	}
 	typed := last.text != "" && len(last.keys) == 0
