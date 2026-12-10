@@ -428,7 +428,8 @@
     for (const [key, ctl] of wctl) ctl.update(now.get(key) || null);
     for (const [key, sig] of dismissed) if (now.get(key)?.sig !== sig) dismissed.delete(key);
     saveDismissed();
-    if (!autoOn() || document.body.classList.contains("ro")) return;
+    // A phone shows one sheet at a time: prompts wait in Needs you, each with its Answer button.
+    if (!autoOn() || document.body.classList.contains("ro") || innerWidth <= 700) return;
     let opened = HDWin.list().filter((id) => id.startsWith("prompt:")).length;
     for (const [key, p] of now) {
       if (opened >= AUTO_MAX) break;

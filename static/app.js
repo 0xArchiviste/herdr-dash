@@ -987,6 +987,7 @@
     renderGraph(state.threads.filter(drawn));
     if (selected) isHub(selected) ? refreshCoordHeader() : refreshPanelHeader();
     window.HDPrompt?.onState(state);
+    document.dispatchEvent(new CustomEvent("hd-render"));
   }
 
   // ---------------------------------------------------------------- dock

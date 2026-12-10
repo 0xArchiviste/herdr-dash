@@ -1,0 +1,203 @@
+/* Phones (static/mobile.js): one view at a time under a one-row header,
+   a bottom tab bar in thumb reach, windows and the panel as full-screen
+   sheets with Back, every control at least 44x44 px, inputs at 16px (no
+   zoom on focus), the safe areas respected. Nothing here applies wider
+   than 700px: the phone parts stay hidden there. */
+#m-tabs, .m-view, #m-head { display: none; }
+
+@media (max-width: 700px) {
+  :root { --m-tabs: 58px; --m-pad: 16px; }
+  body { height: 100dvh; padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); box-sizing: border-box; }
+
+  /* ---- Header: brand, a Filtered chip, search. */
+  header#top { flex-wrap: nowrap; gap: 8px; padding: calc(6px + env(safe-area-inset-top)) 12px 6px var(--m-pad); min-height: 56px; box-sizing: border-box; }
+  #top > :not(.brand):not(#m-head) { display: none !important; }
+  .brand { font-size: 20px; }
+  #m-head { display: flex; align-items: center; gap: 8px; margin-left: auto; min-width: 0; }
+  .m-hbtn { box-sizing: border-box; min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    padding: 0 12px; border-radius: 10px; border: 1px solid var(--g3); background: var(--g1); color: var(--bwhite); font: inherit; font-size: 15px; cursor: pointer; }
+  .m-hbtn[hidden] { display: none; }
+  #m-search { padding: 0; width: 44px; }
+  .m-filtered { border-color: var(--byellow); color: var(--byellow); white-space: nowrap; }
+  .m-icw { display: inline-flex; }
+  .m-ico { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  body > #filters { display: none !important; }
+
+  /* ---- Night banner: one short line, big buttons. */
+  #night-banner { padding: calc(4px + env(safe-area-inset-top)) 12px 4px var(--m-pad); gap: 8px; font-size: 14px; flex-wrap: nowrap; }
+  #night-banner .nb-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #night-banner .nb-counts { display: none; }
+  #night-banner .tbtn { min-height: 44px; padding: 0 12px; font-size: 14px; flex: none; }
+
+  /* ---- Views: one at a time between the header and the tab bar. */
+  #workspace { flex: 1 1 0; min-height: 0; flex-direction: column; overflow: hidden; }
+  #workspace > * { display: none; }
+  body[data-mtab="needs"] #workspace > #needs-wrap { display: flex; }
+  body[data-mtab="map"] #workspace > #dockgrid { display: grid; }
+  body[data-mtab="threads"] #workspace > #m-threads,
+  body[data-mtab="decisions"] #workspace > #m-decisions,
+  body[data-mtab="more"] #workspace > #m-more { display: block; }
+  /* The panel lives in the map's grid: keep the grid (empty) on other tabs. */
+  body:not([data-mtab="map"]) #workspace > #dockgrid { display: block; height: 0; flex: none; overflow: visible; }
+  body:not([data-mtab="map"]) #stage { display: none; }
+  .m-view { flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 8px var(--m-pad) 96px; box-sizing: border-box; }
+
+  /* ---- Tab bar. */
+  #m-tabs { display: flex; order: 99; flex: none; position: relative; z-index: 5; background: var(--black); border-top: 1px solid var(--g3);
+    padding: 0 4px env(safe-area-inset-bottom); }
+  .m-tab { all: unset; box-sizing: border-box; position: relative; flex: 1 1 0; min-width: 0; min-height: var(--m-tabs); display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 3px; cursor: pointer; color: var(--bblack); font-size: 12px; line-height: 1.1; text-align: center;
+    -webkit-tap-highlight-color: transparent; }
+  .m-tab .m-tl { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .m-tab.on { color: var(--byellow); font-weight: 600; }
+  .m-tab.on::before { content: ""; position: absolute; top: 0; left: 22%; right: 22%; height: 3px; border-radius: 0 0 3px 3px; background: var(--byellow); }
+  .m-tab:focus-visible { outline: 2px solid var(--byellow); outline-offset: -4px; border-radius: 8px; }
+  .m-badge { position: absolute; top: 5px; left: calc(50% + 6px); min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box; border-radius: 9px;
+    background: var(--byellow); color: var(--hard-black); font-size: 11px; font-weight: 700; line-height: 18px; font-variant-numeric: tabular-nums; }
+  .m-badge[hidden] { display: none; }
+
+  /* ---- Needs you (home): one column of big cards. */
+  #needs-wrap { flex: 1 1 0 !important; max-height: none !important; padding: 8px var(--m-pad) 0; gap: 8px; }
+  .needs-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  /* The tab says "Needs you" and counts: the bar keeps its controls on one row. */
+  .needs-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .needs-bar { flex-wrap: nowrap; }
+  .needs-bar select { max-width: none; flex: 1 1 0; min-width: 0; }
+  .needs-bar .tbtn { flex: none; padding: 0 10px; }
+  #needs { display: flex !important; flex-direction: column; gap: 16px; padding: 4px 0 96px; scroll-padding-bottom: 96px; overscroll-behavior: contain; }
+  #needs:empty::before { content: "Nothing needs you right now."; display: block; padding: 24px 0; color: var(--white); font-size: 16px; }
+  .group { gap: 8px; }
+  .group-head { min-height: 44px; font-size: 15px; }
+  .chipwrap { gap: 0; align-items: stretch; }
+  .chip { min-height: 56px; padding: 12px; font-size: 15px; }
+  .chip .t { font-size: 16px; line-height: 1.35; }
+  .chip .proj, #needs .chip .psum { font-size: 14px; }
+  #needs .chip-answer { min-width: 76px; min-height: 44px; font-size: 15px; font-weight: 600; padding: 0 12px; }
+  .chip-win { min-width: 44px; min-height: 44px; justify-content: center; font-size: 16px; border-radius: 0 6px 6px 0; }
+
+  /* ---- Threads: rows by project, the state in words. */
+  .m-proj { margin: 8px 0 20px; display: flex; flex-direction: column; gap: 8px; }
+  .m-proj h2 { display: flex; align-items: baseline; gap: 8px; margin: 0 0 2px; font-size: 18px; color: var(--borange); }
+  .m-proj h2 small { margin-left: auto; font-size: 13px; font-weight: 400; color: var(--bblack); }
+  .m-trow { all: unset; box-sizing: border-box; cursor: pointer; display: grid; grid-template-columns: 10px auto minmax(0, 1fr); align-items: baseline; gap: 2px 8px;
+    width: 100%; min-height: 56px; padding: 10px 12px; border-radius: 8px; background: var(--g1); -webkit-tap-highlight-color: transparent; }
+  .m-trow:active { background: var(--g2); }
+  .m-trow:focus-visible { outline: 2px solid var(--byellow); outline-offset: 2px; }
+  .m-trow .m-dot { width: 10px; height: 10px; border-radius: 50%; align-self: center; }
+  .m-trow .m-st { font-size: 13px; color: var(--bblack); white-space: nowrap; }
+  .m-trow .m-tt { font-size: 16px; color: var(--bwhite); overflow-wrap: anywhere; line-height: 1.35; }
+  .m-trow .m-sub { grid-column: 2 / -1; font-size: 13px; color: var(--bblack); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .m-trow.m-coord { background: transparent; border: 1px solid var(--g3); }
+  .m-empty { padding: 24px 0; display: flex; flex-direction: column; gap: 12px; align-items: flex-start; font-size: 16px; }
+  .m-empty p { margin: 0; }
+  .m-empty .muted { font-size: 14px; }
+
+  /* ---- More: tools, open windows, filters, System. */
+  .m-sec { margin: 8px 0 24px; display: flex; flex-direction: column; gap: 8px; }
+  .m-sec[hidden] { display: none; }
+  .m-sec > h2 { margin: 0; font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--bblack); }
+  .m-tools { display: flex; flex-direction: column; gap: 8px; }
+  .m-tool { all: unset; box-sizing: border-box; cursor: pointer; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; align-items: center;
+    min-height: 56px; padding: 10px 14px; border-radius: 10px; background: var(--g1); -webkit-tap-highlight-color: transparent; }
+  .m-tool[hidden] { display: none; }
+  .m-tool:active { background: var(--g2); }
+  .m-tool:focus-visible { outline: 2px solid var(--byellow); outline-offset: 2px; }
+  .m-tool-l { font-size: 16px; color: var(--bwhite); }
+  .m-tool-s { grid-column: 1; font-size: 13px; color: var(--bblack); }
+  .m-tool-v { grid-column: 2; grid-row: 1 / span 2; font-size: 13px; padding: 2px 10px; border-radius: 999px; background: #8f7bd8; color: var(--hard-black); font-weight: 600; }
+  .m-tool-v[hidden], .m-tool-v:empty { display: none; }
+  #m-filters #filters { flex-direction: column; align-items: stretch; flex-wrap: nowrap; padding: 0; gap: 8px; background: none; border: 0; }
+  #m-filters #filters > * { width: 100%; max-width: none; margin: 0; }
+  #m-filters #filters #routing-open, #m-filters #filters #mem-open, #m-filters #filters #master-open { display: none; }
+  #m-filters #filters .shown { display: block; font-size: 14px; }
+  #m-filters #focus-box, #m-filters #agent-box { position: relative; }
+  #m-filters #focus-box > .fbtn, #m-filters #agent-box > .fbtn { width: 100%; justify-content: flex-start; }
+  #m-filters #search-box { display: flex; gap: 8px; flex-wrap: wrap; }
+  #m-filters #f-search { flex: 1 1 0; min-width: 0; }
+  #m-filters #filters :is(input, select) { min-height: 44px; font-size: 16px; }
+  #m-filters #focus-chips:not([hidden]), #m-filters #agent-chips:not([hidden]) { display: flex; flex-wrap: wrap; gap: 8px; }
+  #m-system #sys, #m-system #usage { display: flex; flex-wrap: wrap; gap: 8px; }
+  #m-system #usage[hidden] { display: none; }
+  #m-system .sysc { min-height: 44px; padding: 0 14px; font-size: 15px; box-sizing: border-box; }
+
+  /* ---- Controls: 44px targets, 16px text in fields. */
+  :is(#workspace, #m-tabs, #win-layer, #panel, #dlg, #proj-picker, #agent-picker, #sys-pop, #usage-pop, #voice-help, #voice-settings, #night-banner, #open-menu)
+    :is(.tbtn, .fbtn, select, button.st-btn, .linkbtn, .jump button, .ponly, .pgo, .ho-item, .ho-remember, .more, .sysc, .projlink, .tw-tab, .tw-mode-btn, .wd-tab, .wd-x, .wd-collapse) {
+    min-height: 44px; min-width: 44px; box-sizing: border-box; }
+  :is(.st-btn, .linkbtn, .jump button, .more, .projlink, .tw-tab, .ponly, .pgo, .ho-item, .ho-remember, .wd-tab) { display: inline-flex; align-items: center; justify-content: center; }
+  /* Every button in a sheet, whatever its own size: 44px. */
+  :is(#win-layer, #panel, #sys-pop, #usage-pop, #proj-picker, #agent-picker, #m-more, #m-threads, #needs-wrap) :is(button, [role="button"], summary) { min-height: 44px; min-width: 44px; box-sizing: border-box; }
+  :is(#sys-pop, #win-layer) :is(.spn, .mm-crumb) { display: inline-flex; align-items: center; }
+  /* A checkbox on its own: a 44px target around a 22px box. */
+  input[type="checkbox"]:not(label input) { appearance: none; -webkit-appearance: none; flex: none; width: 44px; height: 44px; margin: 0 -11px; cursor: pointer; border-radius: 6px;
+    background: center / 22px 22px no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 22 22'%3E%3Crect x='1' y='1' width='20' height='20' rx='4' fill='%23282828' stroke='%23a89984' stroke-width='1.5'/%3E%3C/svg%3E"); }
+  input[type="checkbox"]:not(label input):checked { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 22 22'%3E%3Crect x='1' y='1' width='20' height='20' rx='4' fill='%23fabd2f'/%3E%3Cpath d='M6 11.5l3.2 3.2L16 8' fill='none' stroke='%231d2021' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+  input[type="checkbox"]:not(label input):focus-visible { outline: 2px solid var(--byellow); outline-offset: -6px; }
+  .st-btn { font-size: 14px; padding: 0 12px; }
+  .screen-tools { gap: 8px; }
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea { font-size: 16px !important; min-height: 44px; box-sizing: border-box; }
+  label:has(> input[type="checkbox"]), label:has(> input[type="radio"]) { min-height: 44px; display: inline-flex; align-items: center; gap: 8px; }
+  input[type="checkbox"], input[type="radio"] { width: 20px; height: 20px; }
+
+  /* ---- Sheets: the panel and windows fill the screen above the keyboard. */
+  #panel, body.dock-bottom #panel { top: var(--vvt, 0px); bottom: auto; height: var(--vvh, 100dvh); max-height: none; border-radius: 0; border-top: 0; z-index: 30;
+    padding: 0 var(--m-pad) calc(24px + env(safe-area-inset-bottom)); box-shadow: none; }
+  #panel > #close { position: sticky; top: 0; z-index: 4; display: flex; align-items: center; gap: 4px; width: calc(100% + 2 * var(--m-pad)); margin: 0 calc(-1 * var(--m-pad)) 8px;
+    height: auto; min-height: 52px; padding: env(safe-area-inset-top) var(--m-pad) 0; box-sizing: border-box; border-radius: 0; background: var(--black);
+    border-bottom: 1px solid var(--g3); font-size: 0; color: var(--byellow); text-align: left; right: auto; }
+  #panel > #close::before { content: "‹ Back"; font-size: 17px; font-weight: 600; }
+  #panel .proj:first-child { margin-right: 0; }
+  #p-chat > .chat-row { position: sticky; bottom: 0; z-index: 2; background: var(--black); padding: 8px 0; margin: 0; }
+  .chat-row { gap: 8px; align-items: flex-end; }
+  .chat-row textarea { flex: 1; min-width: 0; }
+  .chat-row .tbtn { min-height: 44px; }
+
+  #win-layer { z-index: 31; }
+  #win-layer.sheet > .hwin { top: var(--vvt, 0px) !important; bottom: auto; height: var(--vvh, 100dvh) !important; max-height: none !important; border-radius: 0; border: 0; box-shadow: none; }
+  #win-layer.sheet .hw-bar { min-height: 52px; padding: env(safe-area-inset-top) 8px 0 4px; border-radius: 0; gap: 8px; box-sizing: border-box; }
+  #win-layer.sheet .hw-title { font-size: 15px; }
+  #win-layer.sheet :is(.hw-min, .hw-dock, .hw-rs) { display: none !important; }
+  #win-layer.sheet .hw-close { order: -1; width: auto !important; height: 44px !important; min-width: 44px; line-height: 44px !important; padding: 0 10px; font-size: 0; color: var(--byellow); }
+  #win-layer.sheet .hw-close::before { content: "‹ Back"; font-size: 17px; font-weight: 600; }
+  #win-layer.sheet .hw-body { padding: 8px var(--m-pad) calc(12px + env(safe-area-inset-bottom)); overscroll-behavior: contain; }
+  #win-layer.sheet .hwin .screen { max-height: 50dvh; }
+  .thread-win .chat-row { position: sticky; bottom: calc(-12px - env(safe-area-inset-bottom)); z-index: 2; background: var(--black); padding: 8px 0 calc(12px + env(safe-area-inset-bottom)); margin: 0; }
+  .thread-win .tw-mode-btn { font-size: 14px; padding: 0 14px; }
+  .wdock[data-side="sheet"] { top: var(--vvt, 0px); height: var(--vvh, 100dvh); border-radius: 0; }
+  #win-layer.sheet #win-tray { display: none !important; }
+  .pw-tools { flex-wrap: wrap; }
+  .pw-tools .tbtn { flex: 1 1 auto; }
+
+  /* Prompts: one big button per option. */
+  .pc-opts { gap: 8px; }
+  .pc-opt { min-height: 52px; padding: 12px 14px; font-size: 16px; border-radius: 10px; box-sizing: border-box; align-items: center; }
+  .pc-row > .pc-opt { flex: 1 1 100%; }
+  .pc-row > .pc-amend { flex: 1 1 100%; font-size: 14px; }
+  .pc-q { font-size: 17px; }
+  .pc-desc { font-size: 14px; }
+
+  /* Popovers and overlays as sheets. */
+  #sys-pop, #usage-pop { position: fixed; inset: var(--vvt, 0px) 0 auto 0 !important; width: 100vw; height: var(--vvh, 100dvh); max-height: none; border-radius: 0; border: 0;
+    box-sizing: border-box; padding: calc(8px + env(safe-area-inset-top)) var(--m-pad) calc(24px + env(safe-area-inset-bottom)); z-index: 32; font-size: 14px; }
+  #sys-pop .close, #usage-pop .close { min-width: 44px; min-height: 44px; }
+  #voice-help, #voice-settings { padding: 0; align-items: stretch; z-index: 45; }
+  #voice-help .card, #voice-settings > * { width: 100%; max-width: none; max-height: none; height: var(--vvh, 100dvh); border-radius: 0; border: 0; overflow-y: auto; box-sizing: border-box;
+    padding: calc(8px + env(safe-area-inset-top)) var(--m-pad) calc(24px + env(safe-area-inset-bottom)); }
+  #voice-help .close, #voice-settings .close { position: sticky; top: 0; float: right; min-width: 44px; min-height: 44px; }
+  #proj-picker, #agent-picker { position: fixed; inset: var(--vvt, 0px) 0 auto 0 !important; width: 100vw !important; max-width: none !important; height: var(--vvh, 100dvh) !important; max-height: none !important;
+    border-radius: 0; border: 0; z-index: 60; box-sizing: border-box; padding: calc(8px + env(safe-area-inset-top)) var(--m-pad) calc(16px + env(safe-area-inset-bottom)); }
+  dialog#dlg { width: calc(100vw - 2 * var(--m-pad)); max-width: none; box-sizing: border-box; font-size: 16px; }
+  dialog#dlg menu { display: flex; gap: 8px; padding: 0; }
+  dialog#dlg menu .tbtn { flex: 1; min-height: 48px; font-size: 16px; }
+
+  /* The voice button sits above the tab bar, at the thumb. */
+  #voice-fab { bottom: calc(var(--m-tabs) + 14px + env(safe-area-inset-bottom)); width: 52px; height: 52px; }
+  body:not([data-mtab="needs"]):not([data-mtab="map"]) #voice-fab { display: none; }
+  #toasts { bottom: calc(var(--m-tabs) + 12px + env(safe-area-inset-bottom)); }
+
+  /* Map tab: tools 44px, the graph takes the rest. */
+  .map-tools { padding: 8px 12px 0; flex-wrap: wrap; gap: 8px; }
+}
+@media (max-width: 700px) and (prefers-reduced-motion: no-preference) {
+  .m-tab, .m-trow, .m-tool { transition: color .15s, background-color .15s; }
+}
