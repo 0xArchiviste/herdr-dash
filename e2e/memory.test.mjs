@@ -48,7 +48,7 @@ import { mkdtempSync, writeFileSync, readFileSync, cpSync, mkdirSync, rmSync } f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright";
-import { td, stub, artifacts, startServer, freePort, waitFor } from "./helpers.mjs";
+import { td, stub, artifacts, startServer, freePort, waitFor, phoneTab } from "./helpers.mjs";
 import { FakeProc, GiB, PAGE } from "./fakeproc.mjs";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -454,7 +454,8 @@ test("entry points: RAM figure; phone: a sorted list with bars (M16, M17)", asyn
   await page.close();
 
   const phone = await openPage({ width: 390, height: 844 }, { isMobile: true, hasTouch: true });
-  await phone.click("#mem-open");
+  await phoneTab(phone, "more"); // phones: the tools live in More
+  await phone.click('#m-more [data-tool="memory"]');
   const list = phone.locator('.hwin[data-win="memory"] .mm-list');
   await list.locator(".mm-row").first().waitFor({ timeout: 15_000 });
   assert.equal(await phone.locator('.hwin[data-win="memory"] .mm-map .mm-tile').count(), 0, "no treemap on a phone");

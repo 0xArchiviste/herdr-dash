@@ -44,7 +44,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import http from "node:http";
 import { chromium } from "playwright";
-import { artifacts, freePort, repo, td, stub, waitFor } from "./helpers.mjs";
+import { artifacts, freePort, repo, td, stub, waitFor, phoneTab } from "./helpers.mjs";
 
 mkdirSync(artifacts, { recursive: true });
 const tmp = mkdtempSync(join(tmpdir(), "herdr-dash-usage-"));
@@ -499,6 +499,7 @@ test("strip: colours, local reset times, details, phone layout (U9, U11)", async
 
   const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   await phone.goto(servers.full.url);
+  await phoneTab(phone, "more"); // phones: the usage strip lives in More
   await phone.waitForSelector("#usage .usrc");
   const overflow = await phone.evaluate(() => document.documentElement.scrollWidth - innerWidth);
   assert.ok(overflow <= 0, `no horizontal overflow (${overflow}px)`);

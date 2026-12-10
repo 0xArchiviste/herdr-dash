@@ -43,12 +43,13 @@
   .m-view { flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 8px var(--m-pad) 96px; box-sizing: border-box; }
 
   /* ---- Tab bar. */
-  #m-tabs { display: flex; order: 99; flex: none; position: relative; z-index: 5; background: var(--black); border-top: 1px solid var(--g3);
+  /* Above the sheets: the tabs stay in reach; they step aside while typing in a sheet. */
+  #m-tabs { display: flex; order: 99; flex: none; position: relative; z-index: 40; background: var(--black); border-top: 1px solid var(--g3);
     padding: 0 4px env(safe-area-inset-bottom); }
   .m-tab { all: unset; box-sizing: border-box; position: relative; flex: 1 1 0; min-width: 0; min-height: var(--m-tabs); display: flex; flex-direction: column;
     align-items: center; justify-content: center; gap: 3px; cursor: pointer; color: var(--bblack); font-size: 12px; line-height: 1.1; text-align: center;
     -webkit-tap-highlight-color: transparent; }
-  .m-tab .m-tl { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .m-tab .m-tl { max-width: 100%; padding: 0 2px; box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .m-tab.on { color: var(--byellow); font-weight: 600; }
   .m-tab.on::before { content: ""; position: absolute; top: 0; left: 22%; right: 22%; height: 3px; border-radius: 0 0 3px 3px; background: var(--byellow); }
   .m-tab:focus-visible { outline: 2px solid var(--byellow); outline-offset: -4px; border-radius: 8px; }
@@ -97,6 +98,7 @@
   .m-sec[hidden] { display: none; }
   .m-sec > h2 { margin: 0; font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--bblack); }
   .m-tools { display: flex; flex-direction: column; gap: 8px; }
+  .m-all { align-self: flex-start; }
   .m-tool { all: unset; box-sizing: border-box; cursor: pointer; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; align-items: center;
     min-height: 56px; padding: 10px 14px; border-radius: 10px; background: var(--g1); -webkit-tap-highlight-color: transparent; }
   .m-tool[hidden] { display: none; }
@@ -114,7 +116,8 @@
   #m-filters #focus-box > .fbtn, #m-filters #agent-box > .fbtn { width: 100%; justify-content: flex-start; }
   #m-filters #search-box { display: flex; gap: 8px; flex-wrap: wrap; }
   #m-filters #f-search { flex: 1 1 0; min-width: 0; }
-  #m-filters #filters :is(input, select) { min-height: 44px; font-size: 16px; }
+  #m-filters #filters :is(input, select, .fbtn, .tbtn) { min-height: 44px; font-size: 16px; }
+  #m-filters #search-box { order: -1; } /* the header's search button lands here */
   #m-filters #focus-chips:not([hidden]), #m-filters #agent-chips:not([hidden]) { display: flex; flex-wrap: wrap; gap: 8px; }
   #m-system #sys, #m-system #usage { display: flex; flex-wrap: wrap; gap: 8px; }
   #m-system #usage[hidden] { display: none; }
@@ -140,20 +143,36 @@
   input[type="checkbox"], input[type="radio"] { width: 20px; height: 20px; }
 
   /* ---- Sheets: the panel and windows fill the screen above the keyboard. */
-  #panel, body.dock-bottom #panel { top: var(--vvt, 0px); bottom: auto; height: var(--vvh, 100dvh); max-height: none; border-radius: 0; border-top: 0; z-index: 30;
+  /* Sheets: from the top of the screen to the tab bar (to the keyboard while typing). */
+  :root { --m-sheet-h: calc(var(--vvh, 100dvh) - var(--m-tabs) - env(safe-area-inset-bottom) - 1px); }
+  body.m-typing { --m-sheet-h: var(--vvh, 100dvh); }
+  body.m-typing #m-tabs { display: none; }
+  #panel, body.dock-bottom #panel { top: var(--vvt, 0px); bottom: auto; height: var(--m-sheet-h); max-height: none; border-radius: 0; border-top: 0; z-index: 30;
     padding: 0 var(--m-pad) calc(24px + env(safe-area-inset-bottom)); box-shadow: none; }
   #panel > #close { position: sticky; top: 0; z-index: 4; display: flex; align-items: center; gap: 4px; width: calc(100% + 2 * var(--m-pad)); margin: 0 calc(-1 * var(--m-pad)) 8px;
     height: auto; min-height: 52px; padding: env(safe-area-inset-top) var(--m-pad) 0; box-sizing: border-box; border-radius: 0; background: var(--black);
     border-bottom: 1px solid var(--g3); font-size: 0; color: var(--byellow); text-align: left; right: auto; }
   #panel > #close::before { content: "‹ Back"; font-size: 17px; font-weight: 600; }
+  /* The voice mic (voice.js moves it into an open sheet) sits at the end of
+     the Back row: the row's background reaches under it. */
+  body.fab-in-sheet #panel > #close { width: calc(100% + 2 * var(--m-pad) - 64px); margin-right: 0; border-bottom: 0;
+    box-shadow: 0 1px 0 var(--g3), 64px 0 0 var(--black), 64px 1px 0 var(--g3); }
+  body.fab-in-sheet #panel > #voice-fab { position: fixed; top: calc(var(--vvt, 0px) + 4px + env(safe-area-inset-top)); right: 10px; width: 44px; height: 44px; z-index: 5; }
   #panel .proj:first-child { margin-right: 0; }
+  /* What to do first: the prompt card and the chat come right after the title;
+     the actions, then the details, keep their order below. */
+  #panel-body { display: flex; flex-direction: column; }
+  #panel-body > * { order: 4; }
+  #panel-body > :is(.proj, .title, #p-head) { order: 0; }
+  #panel-body > #p-chat { order: 1; }
+  #panel-body > #p-actions { order: 2; }
   #p-chat > .chat-row { position: sticky; bottom: 0; z-index: 2; background: var(--black); padding: 8px 0; margin: 0; }
   .chat-row { gap: 8px; align-items: flex-end; }
   .chat-row textarea { flex: 1; min-width: 0; }
   .chat-row .tbtn { min-height: 44px; }
 
   #win-layer { z-index: 31; }
-  #win-layer.sheet > .hwin { top: var(--vvt, 0px) !important; bottom: auto; height: var(--vvh, 100dvh) !important; max-height: none !important; border-radius: 0; border: 0; box-shadow: none; }
+  #win-layer.sheet > .hwin { top: var(--vvt, 0px) !important; bottom: auto; height: var(--m-sheet-h) !important; max-height: none !important; border-radius: 0; border: 0; box-shadow: none; }
   #win-layer.sheet .hw-bar { min-height: 52px; padding: env(safe-area-inset-top) 8px 0 4px; border-radius: 0; gap: 8px; box-sizing: border-box; }
   #win-layer.sheet .hw-title { font-size: 15px; }
   #win-layer.sheet :is(.hw-min, .hw-dock, .hw-rs) { display: none !important; }
@@ -163,7 +182,7 @@
   #win-layer.sheet .hwin .screen { max-height: 50dvh; }
   .thread-win .chat-row { position: sticky; bottom: calc(-12px - env(safe-area-inset-bottom)); z-index: 2; background: var(--black); padding: 8px 0 calc(12px + env(safe-area-inset-bottom)); margin: 0; }
   .thread-win .tw-mode-btn { font-size: 14px; padding: 0 14px; }
-  .wdock[data-side="sheet"] { top: var(--vvt, 0px); height: var(--vvh, 100dvh); border-radius: 0; }
+  .wdock[data-side="sheet"] { top: var(--vvt, 0px); bottom: auto; height: var(--m-sheet-h); border-radius: 0; border-top: 0; }
   #win-layer.sheet #win-tray { display: none !important; }
   .pw-tools { flex-wrap: wrap; }
   .pw-tools .tbtn { flex: 1 1 auto; }
@@ -177,7 +196,7 @@
   .pc-desc { font-size: 14px; }
 
   /* Popovers and overlays as sheets. */
-  #sys-pop, #usage-pop { position: fixed; inset: var(--vvt, 0px) 0 auto 0 !important; width: 100vw; height: var(--vvh, 100dvh); max-height: none; border-radius: 0; border: 0;
+  #sys-pop, #usage-pop { position: fixed; inset: var(--vvt, 0px) 0 auto 0 !important; width: 100vw; height: var(--m-sheet-h); max-height: none; border-radius: 0; border: 0;
     box-sizing: border-box; padding: calc(8px + env(safe-area-inset-top)) var(--m-pad) calc(24px + env(safe-area-inset-bottom)); z-index: 32; font-size: 14px; }
   #sys-pop .close, #usage-pop .close { min-width: 44px; min-height: 44px; }
   #voice-help, #voice-settings { padding: 0; align-items: stretch; z-index: 45; }
@@ -193,11 +212,12 @@
   /* The voice button sits above the tab bar, at the thumb. */
   #voice-fab { bottom: calc(var(--m-tabs) + 14px + env(safe-area-inset-bottom)); width: 52px; height: 52px; }
   body:not([data-mtab="needs"]):not([data-mtab="map"]) #voice-fab { display: none; }
-  #toasts { bottom: calc(var(--m-tabs) + 12px + env(safe-area-inset-bottom)); }
+  #toasts { bottom: calc(var(--m-tabs) + 12px + env(safe-area-inset-bottom)); z-index: 50; }
 
   /* Map tab: tools 44px, the graph takes the rest. */
   .map-tools { padding: 8px 12px 0; flex-wrap: wrap; gap: 8px; }
 }
+@media (max-width: 380px) { .m-tab { font-size: 11px; } }
 @media (max-width: 700px) and (prefers-reduced-motion: no-preference) {
   .m-tab, .m-trow, .m-tool { transition: color .15s, background-color .15s; }
 }

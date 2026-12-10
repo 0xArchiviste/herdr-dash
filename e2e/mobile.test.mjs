@@ -13,7 +13,8 @@
 //  M3. Something is wider than the screen (horizontal scroll), or a control
 //      is smaller than 44x44 px, on the home tab or in any view.
 //  M4. A sheet leaves no clear way back, or Back leaves the page stuck
-//      behind an overlay.
+//      behind an overlay; or a sheet hides the tab bar, so the other views
+//      are out of reach until it is closed.
 //  M5. The on-screen keyboard hides the input box of a thread window or
 //      the panel (simulated by shrinking the viewport's height).
 //  M6. A prompt cannot be answered from the phone with one big button, or
@@ -121,9 +122,11 @@ async function back(page) {
   await page.waitForTimeout(150);
 }
 const sheetUp = (page, sel) => page.locator(sel).first().waitFor({ state: "visible" });
+// Full screen: from the top down to the tab bar, which stays in reach above
+// it (a modal such as help may cover the bar too).
 const fills = (page, sel) => waitFor(() => page.locator(sel).first().evaluate((e) => {
-  const r = e.getBoundingClientRect();
-  return r.top <= 1 && r.left <= 1 && r.right >= innerWidth - 1 && r.bottom >= innerHeight - 1;
+  const r = e.getBoundingClientRect(), tabs = document.querySelector("#m-tabs").getBoundingClientRect();
+  return r.top <= 1 && r.left <= 1 && r.right >= innerWidth - 1 && r.bottom >= tabs.top - 2;
 }), 3000).catch(() => false);
 
 for (const [w, h] of PHONES) {
@@ -167,8 +170,7 @@ for (const [w, h] of PHONES) {
       // System: its strip moved into More; a figure opens the details.
       await page.locator(id === "system" ? '#m-more #sys .sysc[data-id="cpu"]' : `#m-more [data-tool="${id}"]`).click();
       await sheetUp(page, sel);
-      if (!await fills(page, sel)) await page.screenshot({ path: join(artifacts, `mobile-${w}-${id}-notfull.png`) });
-      assert.ok(await fills(page, sel), `${id} is a full-screen sheet: ${await page.locator(sel).first().evaluate((e) => JSON.stringify(e.getBoundingClientRect()) + e.className + " ih=" + innerHeight + " st=" + e.getAttribute("style") + " mh=" + getComputedStyle(e).maxHeight + " vv=" + visualViewport.height + " sw=" + document.documentElement.scrollWidth)}`);
+      assert.ok(await fills(page, sel), `${id} is a full-screen sheet: ${await page.locator(sel).first().evaluate((e) => JSON.stringify(e.getBoundingClientRect()))}`);
       await check(page, id, w);
       // M4
       if (id === "help" || id === "system") await page.locator(`${sel} .close`).first().click();

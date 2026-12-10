@@ -74,7 +74,7 @@ async function open(viewport = { width: 1440, height: 900 }, ctx) {
   page.errors = [];
   page.on("pageerror", (e) => page.errors.push(e.message));
   await page.goto(url + "/");
-  await page.waitForSelector("svg g.node.thread");
+  await page.waitForSelector("svg g.node.thread", { state: "attached" });
   return page;
 }
 async function win(page, key) {
@@ -318,7 +318,7 @@ test("the mode is kept per window across a reload", async () => {
   await page.locator("#dlg-ok").click();
   await waitFor(async () => (await mode(b)) === "raw");
   await page.reload();
-  await page.waitForSelector("svg g.node.thread");
+  await page.waitForSelector("svg g.node.thread", { state: "attached" });
   const a2 = page.locator('.hwin[data-win="thread:alpha/t-0003"]');
   const b2 = page.locator('.hwin[data-win="thread:alpha/t-0001"]');
   await waitFor(async () => (await a2.count()) && (await mode(a2)) === "raw", 10_000);

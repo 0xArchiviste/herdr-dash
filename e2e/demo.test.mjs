@@ -33,7 +33,7 @@ import { join, dirname, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import net from "node:net";
 import { chromium } from "playwright";
-import { WAIT_SCALE } from "./helpers.mjs";
+import { WAIT_SCALE, phoneTab } from "./helpers.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = join(here, "..");
@@ -241,6 +241,8 @@ test("demo graph: hub names always readable, few thread labels, no collisions", 
   ]) {
     const page = await browser.newPage(opts);
     await page.goto(base);
+    // Phones show the map on its own tab.
+    if (where === "phone") { await page.waitForSelector("#m-tabs"); await phoneTab(page, "map"); }
     await page.waitForSelector("svg g.node.thread");
     const b = await labelBoxes(page);
     // 7, 8, 11

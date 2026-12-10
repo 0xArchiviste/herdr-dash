@@ -140,7 +140,7 @@ async function open(url, opts = {}) {
   page.on("pageerror", (e) => errors.push(e.message));
   await page.addInitScript(mockSpeech);
   await page.goto(url + "/");
-  await page.waitForSelector("svg g.node.thread");
+  await page.waitForSelector("svg g.node.thread", { state: "attached" });
   await page.waitForSelector("#voice-fab");
   page.errors = errors;
   return page;

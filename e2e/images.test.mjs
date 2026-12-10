@@ -197,7 +197,7 @@ async function open(viewport = { width: 1440, height: 900 }) {
   page.errors = [];
   page.on("pageerror", (e) => page.errors.push(e.message));
   await page.goto(url + "/");
-  await page.waitForSelector("svg g.node.thread");
+  await page.waitForSelector("svg g.node.thread", { state: "attached" });
   return page;
 }
 

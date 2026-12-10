@@ -29,7 +29,7 @@ import { mkdtempSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright";
-import { artifacts, freePort, startServer, waitFor } from "./helpers.mjs";
+import { artifacts, freePort, startServer, waitFor, phoneTab } from "./helpers.mjs";
 
 mkdirSync(artifacts, { recursive: true });
 const tmp = mkdtempSync(join(tmpdir(), "herdr-dash-dock-"));
@@ -57,7 +57,7 @@ async function open(c = ctx) {
   page.errors = [];
   page.on("pageerror", (e) => page.errors.push(e.message));
   await page.goto(url + "/");
-  await page.waitForSelector("svg g.node.thread");
+  await page.waitForSelector("svg g.node.thread", { state: "attached" });
   return page;
 }
 const rect = (loc) => loc.evaluate((e) => { const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height, r: r.right, b: r.bottom }; });
@@ -288,7 +288,7 @@ test("reload keeps the docks, the order, the tray and the open windows", async (
   const tray = await trayIds(page);
   const act = await page.locator('.wdock[data-side="right"] .wd-tab.active').getAttribute("data-win");
   await page.reload();
-  await page.waitForSelector("svg g.node.thread");
+  await page.waitForSelector("svg g.node.thread", { state: "attached" });
   await waitFor(async () => (await page.locator(".hwin").count()) === 10, 6000);
   await waitFor(async () => (await tabIds(page, "right")).length === tabsR.length, 3000);
   assert.deepEqual(await tabIds(page, "right"), tabsR);
@@ -314,11 +314,11 @@ test("phone: docked windows are tabs of one full-width sheet", async () => {
   const docked = [...L.docks.right.ids, ...L.docks.left.ids, ...L.docks.bottom.ids];
   const sheet = page.locator('.wdock[data-side="sheet"]');
   assert.equal(await page.locator('.wdock[data-side="right"]:visible, .wdock[data-side="left"]:visible, .wdock[data-side="bottom"]:visible').count(), 0);
-  // The tray reaches every window; a docked one brings the sheet forward.
-  await page.locator("#win-tray .wt-more").tap();
-  assert.equal(await page.locator("#wt-menu .wt-menu-item").count(), 10);
+  // More lists every window (phones have no tray); a docked one brings the sheet forward.
+  await phoneTab(page, "more");
+  assert.equal(await page.locator("#m-wins [data-win]").count(), 10);
   await page.screenshot({ path: join(artifacts, "dock-phone-list.png") });
-  await page.locator(`#wt-menu .wt-menu-item[data-win="${docked[1]}"]`).tap();
+  await page.locator(`#m-wins [data-win="${docked[1]}"]`).tap();
   await waitFor(() => sheet.isVisible(), 3000);
   assert.deepEqual(await tabIds(page, "sheet"), docked);
   // One sheet at a time: the floating ones step behind it.

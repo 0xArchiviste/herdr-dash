@@ -24,7 +24,7 @@ import { mkdtempSync, writeFileSync, mkdirSync, readFileSync, rmSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright";
-import { artifacts, freePort, startServer, waitFor, td } from "./helpers.mjs";
+import { artifacts, freePort, startServer, waitFor, td, phoneTab } from "./helpers.mjs";
 
 mkdirSync(artifacts, { recursive: true });
 const tmp = mkdtempSync(join(tmpdir(), "herdr-dash-minall-"));
@@ -53,7 +53,7 @@ async function open(c = ctx) {
   page.errors = [];
   page.on("pageerror", (e) => page.errors.push(e.message));
   await page.goto(url + "/");
-  await page.waitForSelector("svg g.node.thread");
+  await page.waitForSelector("svg g.node.thread", { state: "attached" });
   return page;
 }
 const rect = (loc) => loc.evaluate((e) => { const r = e.getBoundingClientRect(); return { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) }; });
@@ -135,7 +135,7 @@ test("Alt+Shift+M toggles, the tray list offers it, ? help lists it, a reload ke
   assert.deepEqual(await visibleDocks(page), []);
   // M5: a reload keeps everything minimised, and the layout to restore.
   await page.reload();
-  await page.waitForSelector("svg g.node.thread");
+  await page.waitForSelector("svg g.node.thread", { state: "attached" });
   await waitFor(async () => (await page.locator(".hwin").count()) === 5, 6000);
   assert.deepEqual(await visibleWins(page), []);
   assert.deepEqual(await visibleDocks(page), []);
@@ -194,15 +194,18 @@ test("phone: minimise all closes the sheet and the panel, the tray stays", async
   await waitFor(() => page.locator('.wdock[data-side="sheet"]').isVisible(), 3000);
   await page.evaluate(() => window.hd.select(window.hd.state().threads[0].key));
   assert.equal(await panelOpen(page), true);
-  await allBtn(page).tap();
+  // Phones have no tray: a tab minimises every window and closes the panel;
+  // More lists the windows, with Restore all.
+  await phoneTab(page, "more");
   await waitFor(async () => (await visibleWins(page)).length === 0, 3000);
   assert.deepEqual(await visibleDocks(page), []);
   assert.equal(await panelOpen(page), false);
-  assert.ok(await page.locator("#win-tray").isVisible());
-  const t = await rect(page.locator("#win-tray"));
-  assert.ok(t.x >= 0 && t.x + t.w <= 390, `tray on screen ${JSON.stringify(t)}`);
+  const all = page.locator("#m-wins .m-all");
+  assert.equal(await all.innerText(), "Restore all");
+  const t = await rect(page.locator("#m-wins"));
+  assert.ok(t.x >= 0 && t.x + t.w <= 390, `the list on screen ${JSON.stringify(t)}`);
   await page.screenshot({ path: join(artifacts, "minall-phone.png") });
-  await allBtn(page).tap();
+  await all.tap();
   await waitFor(() => page.locator('.wdock[data-side="sheet"]').isVisible(), 3000);
   assert.deepEqual(page.errors, []);
   await phone.close();

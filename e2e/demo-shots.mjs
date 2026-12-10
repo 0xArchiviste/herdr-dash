@@ -53,18 +53,21 @@ await page.waitForTimeout(500);
 await page.locator("#needs-wrap").screenshot({ path: join(out, "triage.png") });
 await page.close();
 
-// Phone.
+// Phone: the tab bar's views (static/mobile.js).
 page = await browser.newPage(phone);
 await page.goto(url);
-await settle(page);
+await page.waitForSelector("#needs .chip");
+await page.waitForTimeout(2500);
 await shot(page, "phone-overview");
+await page.locator('#needs .chip-answer[data-key="payments-svc/t-0001"]').click();
+await page.waitForSelector('.hwin[data-win="prompt:payments-svc/t-0001"] .pc-opt');
+await page.waitForTimeout(800);
+await shot(page, "phone-prompt");
+await page.locator('.hwin[data-win="prompt:payments-svc/t-0001"] .hw-close').click();
 await page.locator(`${blockedChip}[data-key="pixel-forge/t-0003"]`).click();
 await page.waitForSelector("#panel.open .quick:not([hidden])");
 await page.waitForTimeout(1500);
-// Scroll the quick replies clear of the floating voice mic, crop above it.
-await page.evaluate(() => { document.querySelector("#panel").scrollTop = 150; });
-await page.waitForTimeout(300);
-await shot(page, "phone-panel", { clip: { x: 0, y: 0, width: 390, height: 770 } });
+await shot(page, "phone-panel");
 await page.close();
 
 // Hero recording: the graph pulsing, a hover, then a node opening its panel.

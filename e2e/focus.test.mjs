@@ -28,7 +28,7 @@ import { mkdtempSync, writeFileSync, mkdirSync, rmSync, readFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright";
-import { artifacts, freePort, startServer, stub, waitFor } from "./helpers.mjs";
+import { artifacts, freePort, startServer, stub, waitFor, phoneTab } from "./helpers.mjs";
 
 mkdirSync(artifacts, { recursive: true });
 const tmp = mkdtempSync(join(tmpdir(), "herdr-dash-focus-"));
@@ -250,7 +250,8 @@ test("phone: the picker is a bottom sheet", async () => {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   const page = await ctx.newPage();
   await page.goto(base + "/");
-  await page.waitForSelector("svg g.node.thread");
+  await page.waitForSelector("svg g.node.thread", { state: "attached" });
+  await phoneTab(page, "more"); // phones: the filters live in More
   await page.tap("#f-project");
   await page.waitForSelector("#proj-picker:not([hidden])");
   await page.waitForTimeout(400);

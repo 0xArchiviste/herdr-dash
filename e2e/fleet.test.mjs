@@ -35,7 +35,7 @@ import assert from "node:assert/strict";
 import { writeFileSync, readFileSync, rmSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { chromium } from "playwright";
-import { artifacts, startServer, freePort, waitFor } from "./helpers.mjs";
+import { artifacts, startServer, freePort, waitFor, phoneTab } from "./helpers.mjs";
 import { FakeProc, PAGE } from "./fakeproc.mjs";
 import { fleet, NAMES, SPEC, ATTENTION } from "./fleet-fixtures.mjs";
 
@@ -321,7 +321,8 @@ test("multi-select and copy a summary (M7)", async () => {
 
 test("phone: cards, no sideways scroll (M8)", async () => {
   const page = await openPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
-  await page.click("#master-open");
+  await phoneTab(page, "more"); // phones: the tools live in More
+  await page.click('#m-more [data-tool="master"]');
   await page.waitForSelector('.hwin[data-win="master"] .fl-card[data-slug]');
   const m = await page.evaluate(() => {
     const w = document.querySelector('.hwin[data-win="master"]');

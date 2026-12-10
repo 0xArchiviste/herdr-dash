@@ -33,7 +33,7 @@ import { mkdtempSync, writeFileSync, mkdirSync, readFileSync, existsSync, rmSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright";
-import { artifacts, freePort, startServer, waitFor, post, stubLogger } from "./helpers.mjs";
+import { artifacts, freePort, startServer, waitFor, post, stubLogger, phoneTab } from "./helpers.mjs";
 
 mkdirSync(artifacts, { recursive: true });
 const tmp = mkdtempSync(join(tmpdir(), "herdr-dash-picker-"));
@@ -129,7 +129,7 @@ async function openPage(opts = {}) {
   page.errors = [];
   page.on("pageerror", (e) => page.errors.push(e.message));
   await page.goto(url + "/");
-  await page.waitForSelector("svg g.node.thread");
+  await page.waitForSelector("svg g.node.thread", { state: "attached" });
   return page;
 }
 async function openPanel(page) {
@@ -254,7 +254,7 @@ test("provider → model → reasoning → context with no typing; profile pick;
     "defaults are not written as choices");
 
   await page.reload();
-  await page.waitForSelector("svg g.node.thread");
+  await page.waitForSelector("svg g.node.thread", { state: "attached" });
   await openPanel(page);
   assert.deepEqual(await cards(page, "coding"), ["planner|", "claude|claude-opus-5-5", "codex|gpt-test-codex"]);
   assert.equal(await opus.locator("select.rt-effort").inputValue(), "high");
@@ -390,7 +390,8 @@ test("the server names unsupported effort/context fields (P8)", async () => {
 
 test("phone: the picker is a sheet that fits (P10)", async () => {
   const page = await openPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
-  await page.click("#routing-open");
+  await phoneTab(page, "more"); // phones: the tools live in More
+  await page.click('#m-more [data-tool="routing"]');
   await page.waitForSelector('.hwin[data-win="routing"] .rt-mode[data-mode="coding"] .rt-card');
   await mode(page, "coding").locator(".rt-add-btn").tap();
   await page.waitForSelector("#rt-pick.sheet:not([hidden])");

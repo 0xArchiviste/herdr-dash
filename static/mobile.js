@@ -64,7 +64,8 @@
   const sysBox = el("div", { class: "m-sec", id: "m-system" }, el("h2", { text: "System" }));
   const toolList = el("div", { class: "m-tools" });
   const winList = el("div", { class: "m-tools" });
-  const winBox = el("div", { class: "m-sec", id: "m-wins", hidden: true }, el("h2", { text: "Open windows" }), winList);
+  const allBtn = el("button", { type: "button", class: "tbtn m-all", onclick: () => window.HDWin?.toggleAll() });
+  const winBox = el("div", { class: "m-sec", id: "m-wins", hidden: true }, el("h2", { text: "Open windows" }), winList, allBtn);
   const more = el("section", { id: "m-more", class: "m-view", "aria-label": "More" },
     el("div", { class: "m-sec" }, el("h2", { text: "Tools" }), toolList), winBox, filtersBox, sysBox);
   const searchBtn = el("button", { type: "button", id: "m-search", class: "m-hbtn", "aria-label": "Search threads", title: "Search threads",
@@ -121,8 +122,10 @@
   function go(id) {
     tab = id;
     try { sessionStorage.setItem(KEY, id); } catch {}
-    // A tab shows over any sheet: the panel closes, windows stay open (More lists them).
+    // A tab shows over any sheet: the panel closes, windows are minimised
+    // (More lists them, with Restore all).
     if (window.hd?.selected?.()) window.hd.select(null);
+    if (window.HDWin && HDWin.shown().length && !HDWin.allHidden()) HDWin.minimiseAll();
     show();
     if (id === "decisions" && !$("#decisions-toggle")?.hidden) $("#decisions-toggle").click();
     if (id === "threads") renderThreads();
@@ -212,10 +215,11 @@
   function renderWins() {
     if (!phone() || !window.HDWin) return;
     const ids = HDWin.list();
-    winBox.hidden = !ids.length;
+    winBox.hidden = !ids.length && !HDWin.allHidden();
+    allBtn.textContent = HDWin.allHidden() ? "Restore all" : "Minimise all";
     winList.replaceChildren(...ids.map((id) => {
       const w = HDWin.get(id);
-      return el("button", { type: "button", class: "m-tool", "data-win": id, onclick: () => HDWin.restore(id) },
+      return el("button", { type: "button", class: "m-tool", "data-win": id, onclick: () => { if (HDWin.allHidden()) HDWin.restoreAll(); HDWin.restore(id); } },
         el("span", { class: "m-tool-l", text: w?.title || id }), el("span", { class: "m-tool-s", text: "Show" }));
     }));
     // Back, not ×: the sheet goes and what was under it shows.
@@ -240,6 +244,13 @@
       if (a && /^(TEXTAREA|INPUT)$/.test(a.tagName) && a.closest("#panel, .hwin, #m-more")) a.scrollIntoView({ block: "nearest" });
     });
   }
+  // Typing in a sheet: the tab bar steps aside for the keyboard.
+  const typing = () => {
+    const a = document.activeElement;
+    document.body.classList.toggle("m-typing", phone() && !!a && (/^(TEXTAREA|SELECT)$/.test(a.tagName) || (a.tagName === "INPUT" && !/^(checkbox|radio|button|submit|range|color|file)$/.test(a.type)) || a.isContentEditable) && !!a.closest("#panel, .hwin, #proj-picker, #agent-picker"));
+  };
+  document.addEventListener("focusin", typing);
+  document.addEventListener("focusout", () => setTimeout(typing, 0));
   vv?.addEventListener("resize", viewport);
   vv?.addEventListener("scroll", viewport);
   addEventListener("resize", viewport);
@@ -268,6 +279,21 @@
       show();
     }
   }
+  // "Go to the project on the map" (a focus chip, System's project names):
+  // on a phone the map is a tab, so it shows first.
+  const goProject = window.dash?.goProject;
+  if (goProject) window.dash.goProject = (slug) => {
+    if (phone() && tab !== "map") { go("map"); requestAnimationFrame(() => requestAnimationFrame(() => goProject(slug))); return; }
+    goProject(slug);
+  };
+  // "Fit all" beside the focus chips (in More): the same.
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest?.("#fit-focus");
+    if (!b || !phone() || tab === "map") return;
+    e.stopImmediatePropagation();
+    go("map");
+    requestAnimationFrame(() => requestAnimationFrame(() => b.click()));
+  }, true);
   MQ.addEventListener("change", mode);
   document.addEventListener("hd-render", sync);
   document.addEventListener("hd-focus", sync);

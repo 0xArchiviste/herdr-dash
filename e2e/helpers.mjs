@@ -94,3 +94,10 @@ export function stubLogger(path) {
     since: (m) => lines().slice(m).filter((l) => !/ (list|pane read|pane layout|pr list|progress --pane|safety show)( |$)/.test(l)),
   };
 }
+
+// Phones (static/mobile.js) show one view at a time: the bottom tab bar
+// picks it (needs, threads, map, decisions, more; filters live in More).
+export async function phoneTab(page, id) {
+  await page.locator(`#m-tabs [data-tab="${id}"]`).click();
+  await page.waitForFunction((t) => document.body.dataset.mtab === t, id);
+}

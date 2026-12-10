@@ -28,7 +28,7 @@ import assert from "node:assert/strict";
 import { writeFileSync, mkdirSync, rmSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { chromium } from "playwright";
-import { artifacts, freePort, startServer, waitFor } from "./helpers.mjs";
+import { artifacts, freePort, startServer, waitFor, phoneTab } from "./helpers.mjs";
 import { FakeProc, GiB } from "./fakeproc.mjs";
 import { fixture, LANDSCAPE, BY_AGENT, COORDS } from "./agent-fixtures.mjs";
 
@@ -335,7 +335,8 @@ test("phone: the picker is a bottom sheet, no sideways scroll", async () => {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   const page = await ctx.newPage();
   await page.goto(base + "/?agent=");
-  await page.waitForSelector("svg g.node.thread");
+  await page.waitForSelector("svg g.node.thread", { state: "attached" });
+  await phoneTab(page, "more"); // phones: the filters live in More
   await page.tap("#f-agent");
   await page.waitForSelector("#agent-picker:not([hidden])");
   await page.evaluate(() => Promise.all(document.querySelector("#agent-picker").getAnimations().map((a) => a.finished)));
