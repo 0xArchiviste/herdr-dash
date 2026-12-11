@@ -39,7 +39,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import net from "node:net";
 import { chromium } from "playwright";
-import { WAIT_SCALE } from "./helpers.mjs";
+import { WAIT_SCALE, phoneTab } from "./helpers.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = join(here, "..");
@@ -342,7 +342,8 @@ test("page: content mode searches on debounce or Enter and renders results", asy
 test("page: phone layout keeps results on screen", async () => {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   await page.goto(base + "/");
-  await page.waitForSelector("svg g.node.thread");
+  await page.waitForSelector("svg g.node.thread", { state: "attached" });
+  await phoneTab(page, "more"); // phones: search lives in More
   await page.evaluate(() => window.dash.search("zephyr", { mode: "content" }));
   await page.waitForSelector("#search-results .hit");
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);

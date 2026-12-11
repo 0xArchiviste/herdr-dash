@@ -368,8 +368,10 @@ test("the window: grouped cards, counter, focus and agent filters, source link (
 test("phone layout: the counter and the cards fit (D10)", async () => {
   const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true });
   await phone.goto(url + "/");
-  const btn = phone.locator("#decisions-toggle");
+  // Phones: the counter is the Decisions tab's badge; the tab opens the inbox.
+  const btn = phone.locator('#m-tabs [data-tab="decisions"]');
   await btn.waitFor();
+  await waitFor(async () => /^\d+$/.test(await btn.locator(".m-badge").innerText()));
   const bb = await btn.boundingBox();
   assert.ok(bb && bb.x >= 0 && bb.x + bb.width <= 390, "counter on screen");
   await btn.click();

@@ -225,6 +225,7 @@
     const y0 = Math.min(d3.min(ns, (d) => d.y - d.r), d3.min(labs, (b) => b.t) ?? Infinity) - pad;
     const y1 = Math.max(d3.max(ns, (d) => d.y + d.r + 18), d3.max(labs, (b) => b.b) ?? -Infinity) + pad;
     const r = svg.node().getBoundingClientRect();
+    if (!r.width || !r.height) return; // hidden (the phone's Map tab is closed): a zero scale would turn into NaN
     const k = Math.min(2.2, r.width / (x1 - x0), r.height / (y1 - y0));
     const t = d3.zoomIdentity.scale(k).translate(-(x0 + x1) / 2, -(y0 + y1) / 2);
     (animate ? svg.transition().duration(motionMs(700)) : svg).call(zoom.transform, t);
@@ -242,10 +243,12 @@
     const x0 = d3.min(ns, (d) => d.x - half(d)) - pad, x1 = d3.max(ns, (d) => d.x + half(d)) + pad;
     const y0 = d3.min(ns, (d) => d.y - d.r) - pad, y1 = d3.max(ns, (d) => d.y + d.r + 18) + pad;
     const r = svg.node().getBoundingClientRect();
+    if (!r.width || !r.height) return null; // hidden: nothing to frame yet
     const k = Math.max(0.15, Math.min(maxK, r.width / (x1 - x0), r.height / (y1 - y0)));
     return d3.zoomIdentity.scale(k).translate(-(x0 + x1) / 2, -(y0 + y1) / 2);
   }
   function viewTo(t) {
+    if (!t) return;
     svg.interrupt();
     const ms = motionMs(700);
     (ms ? svg.transition().duration(ms).ease(d3.easeCubicInOut) : svg).call(zoom.transform, t);
@@ -286,6 +289,7 @@
 
   function size() {
     const r = svg.node().getBoundingClientRect();
+    if (!r.width || !r.height) return; // hidden: keep the last shape
     svg.attr("viewBox", [-r.width / 2, -r.height / 2, r.width, r.height]);
     // Spread the layout to the screen's shape: tall on phones, wide on laptops.
     const aspect = Math.min(2.5, Math.max(0.4, r.height / Math.max(1, r.width)));
@@ -300,7 +304,13 @@
     const n = selected && nodes.get(selected);
     if (n) svg.transition().duration(motionMs(500)).call(zoom.translateTo, n.x, n.y);
   }
+  let stageShown = true;
   new ResizeObserver(() => {
+    const r = $("#stage").getBoundingClientRect(), shown = r.width > 0 && r.height > 0;
+    // Shown again after being hidden: text measured while hidden was 0, so
+    // render once more to measure the names and place the labels.
+    if (shown && !stageShown) requestAnimationFrame(() => render());
+    stageShown = shown;
     size();
     clearTimeout(refitTimer);
     refitTimer = setTimeout(refit, 120);
@@ -479,14 +489,22 @@
     hlabelSel = hlabelG.selectAll("text.name").data(want.filter((d) => d.hub), (d) => d.id)
       .join((enter) => enter.append("text").attr("class", "name").attr("text-anchor", "middle"))
       .attr("data-key", (d) => d.id)
-      .each(function (d) { if (this.textContent !== d.p.name || d.lw == null) { this.textContent = d.p.name; d.lw = this.getComputedTextLength() / 2; moved = true; } });
+      .each(function (d) {
+        if (this.textContent !== d.p.name || d.lw == null) {
+          this.textContent = d.p.name;
+          // A hidden graph (the phone's Map tab closed) measures 0: measure again once shown.
+          const w = this.getComputedTextLength();
+          d.lw = w ? w / 2 : null;
+          if (w) moved = true;
+        }
+      });
     hlabelSel.classed("faded", (d) => d.faded);
     tlabelSel = tlabelG.selectAll("text.label").data(want.filter((d) => !d.hub), (d) => d.id)
       .join((enter) => enter.append("text").attr("class", "label off").attr("text-anchor", "middle"))
       .attr("data-key", (d) => d.id)
       // Measuring text forces a layout: only for labels whose text changed.
       .classed("faded", (d) => d.faded)
-      .each(function (d) { const s = trunc(d.t.title, 34); if (this.textContent !== s || d.tw == null) { this.textContent = s; d.tw = this.getComputedTextLength(); } });
+      .each(function (d) { const s = trunc(d.t.title, 34); if (this.textContent !== s || d.tw == null) { this.textContent = s; d.tw = this.getComputedTextLength() || null; } });
 
     if (!moved) { placeLabels(); return; }
     want.forEach((n) => (n.placedR = n.r));
@@ -876,7 +894,7 @@
       const slug = slugOf(e);
       if (!slug) return;
       if (Date.now() < swallow) return; // the click that ends a long-press
-      if (lastGo === slug) { lastGo = null; select("hub:" + slug); } else goToProject(slug);
+      if (lastGo === slug) { lastGo = null; select("hub:" + slug); } else dash.goProject(slug); // phones show the map first (mobile.js)
     });
     box.addEventListener("keydown", (e) => {
       const slug = slugOf(e);
@@ -987,6 +1005,7 @@
     renderGraph(state.threads.filter(drawn));
     if (selected) isHub(selected) ? refreshCoordHeader() : refreshPanelHeader();
     window.HDPrompt?.onState(state);
+    document.dispatchEvent(new CustomEvent("hd-render"));
   }
 
   // ---------------------------------------------------------------- dock

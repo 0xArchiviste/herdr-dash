@@ -343,7 +343,8 @@ test("phone viewport", async () => {
   // 12
   const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   await page.goto(base + "/");
-  await page.waitForSelector("svg g.node.thread");
+  // Phones open on Needs you; the map has its own tab (mobile.test.mjs).
+  await page.waitForSelector("svg g.node.thread", { state: "attached" });
   await page.waitForTimeout(2000);
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
   assert.equal(overflow, false, "no horizontal scroll");
@@ -1027,7 +1028,8 @@ test("phone: coordinator panel fits", async () => {
   await page.waitForSelector("#panel.open #p-chat .screen:not(:empty)");
   await page.waitForTimeout(400);
   const box = await page.locator("#panel").boundingBox();
-  assert.ok(box.width <= 390 && box.y > 100, "bottom sheet like the thread panel");
+  const tabs = await page.locator("#m-tabs").boundingBox();
+  assert.ok(box.width <= 390 && box.y <= 1 && Math.abs(box.y + box.height - tabs.y) <= 2, "a full-screen sheet down to the tab bar, like the thread panel: " + JSON.stringify(box));
   await page.screenshot({ path: join(artifacts, "phone-coordinator.png") });
   await page.locator("#p-tv").scrollIntoViewIfNeeded();
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth || document.querySelector("#panel").scrollWidth > document.querySelector("#panel").clientWidth);
@@ -1250,18 +1252,18 @@ test("desktop: dock buttons stay reachable from the bottom dock; D cycles docks"
   await page.close();
 });
 
-test("phone: bottom sheet and no dock control, whatever the saved dock", async () => {
+test("phone: full-screen sheet and no dock control, whatever the saved dock", async () => {
   // 40
   for (const pos of ["left", "bottom"]) {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
     await page.addInitScript((p) => localStorage.setItem("hd-dock", JSON.stringify({ pos: p, left: 700, bottom: 600 })), pos);
     await page.goto(base + "/");
-    await page.waitForSelector("svg g.node.thread");
+    await page.waitForSelector("svg g.node.thread", { state: "attached" });
     await page.locator('#needs .chip[data-key="alpha/t-0002"]').tap();
     await page.waitForSelector("#panel.open");
     const b = await dockBoxes(page);
-    assert.ok(b.panel.w <= 390 && b.panel.y > 100 && near(b.panel.b, 844), `sheet (${pos}) ${JSON.stringify(b.panel)}`);
-    assert.ok(near(b.stage.w, 390), "sheet overlays, graph keeps its width");
+    const tabs = await page.locator("#m-tabs").boundingBox();
+    assert.ok(b.panel.w <= 390 && b.panel.y <= 1 && near(b.panel.b, tabs.y), `sheet (${pos}) down to the tab bar ${JSON.stringify(b.panel)}`);
     assert.equal(await page.locator("#dock").isVisible(), false, "no dock control on phones");
     assert.equal(await page.locator("#splitter").isVisible(), false);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);

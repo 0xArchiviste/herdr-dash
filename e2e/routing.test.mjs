@@ -37,7 +37,7 @@ import { mkdtempSync, writeFileSync, mkdirSync, readFileSync, statSync, rmSync }
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright";
-import { artifacts, freePort, repo, startServer, waitFor, post, stubLogger, td } from "./helpers.mjs";
+import { artifacts, freePort, repo, startServer, waitFor, post, stubLogger, td, phoneTab } from "./helpers.mjs";
 
 mkdirSync(artifacts, { recursive: true });
 const tmp = mkdtempSync(join(tmpdir(), "herdr-dash-routing-"));
@@ -148,7 +148,7 @@ async function openPage(opts = {}) {
   page.errors = [];
   page.on("pageerror", (e) => page.errors.push(e.message));
   await page.goto(url + "/");
-  await page.waitForSelector("svg g.node.thread");
+  await page.waitForSelector("svg g.node.thread", { state: "attached" });
   return page;
 }
 async function openPanel(page) {
@@ -266,7 +266,7 @@ test("drag reorder saves and survives a reload (R2)", async () => {
   await saveAndWait(page);
   assert.deepEqual(fileOrder("coding"), ["claude", "codex"]);
   await page.reload();
-  await page.waitForSelector("svg g.node.thread");
+  await page.waitForSelector("svg g.node.thread", { state: "attached" });
   await openPanel(page);
   assert.deepEqual(await order(page, "coding"), ["claude", "codex"]);
   assert.deepEqual(log.since(mark), []);
@@ -428,7 +428,8 @@ test("the panel docks, works docked, and comes back after a reload (R10)", async
 
 test("phone: the window fits the screen (R9)", async () => {
   const page = await openPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
-  await page.click("#routing-open");
+  await phoneTab(page, "more"); // phones: the tools live in More
+  await page.click('#m-more [data-tool="routing"]');
   await page.waitForSelector('.hwin[data-win="routing"] .rt-card');
   const over = await page.evaluate(() => {
     const w = document.querySelector('.hwin[data-win="routing"]');

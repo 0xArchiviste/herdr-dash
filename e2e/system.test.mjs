@@ -38,7 +38,7 @@ import { mkdtempSync, writeFileSync, readFileSync, cpSync, mkdirSync, rmSync } f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright";
-import { td, stub, artifacts, startServer, freePort, waitFor } from "./helpers.mjs";
+import { td, stub, artifacts, startServer, freePort, waitFor, phoneTab } from "./helpers.mjs";
 import { FakeProc, GiB, PAGE } from "./fakeproc.mjs";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -291,6 +291,7 @@ test("machine, agents, queue: numbers, attribution, order, colours, clicks", asy
   // S13: phone width: no horizontal overflow.
   const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   await phone.goto(url);
+  await phoneTab(phone, "more"); // phones: the System strip lives in More
   await phone.locator('#sys [data-id="cpu"]').waitFor();
   const overflow = await phone.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   assert.ok(overflow <= 0, `page overflows by ${overflow}px`);

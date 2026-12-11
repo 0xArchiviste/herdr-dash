@@ -148,7 +148,7 @@ async function insecureTab(port, path, opts = {}) {
   // (Header, not fulfill: Chromium blocks a fulfilled page's local requests.)
   await page.route((u) => u.pathname === "/", (route) => route.continue({ headers: { ...route.request().headers(), "x-forwarded-proto": "https" } }));
   await page.goto(at(lan, port) + path);
-  await page.waitForSelector("svg g.node.thread");
+  await page.waitForSelector("svg g.node.thread", { state: "attached" });
   page.errors = errors;
   return page;
 }
@@ -215,7 +215,7 @@ test("a real browser follows the redirect to the HTTPS page, hash intact", async
   try {
     const page = await b.newPage({ ignoreHTTPSErrors: true, viewport: { width: 1200, height: 800 } });
     await page.goto(at(lan, pubPort) + "/?x=1#thread=alpha/t-0002");
-    await page.waitForSelector("svg g.node.thread");
+    await page.waitForSelector("svg g.node.thread", { state: "attached" });
     assert.equal(page.url(), PUBLIC + "/?x=1#thread=alpha/t-0002");
     assert.equal(await page.evaluate(() => window.isSecureContext), true);
     await waitFor(async () => (await page.locator("#live.on").count()) === 1, 5000);
@@ -250,7 +250,7 @@ test("phone: the voice button never covers a panel button", async () => {
     window.SpeechRecognition = window.webkitSpeechRecognition = Rec;
   });
   await page.goto(at("127.0.0.1", plainPort) + "/");
-  await page.waitForSelector("svg g.node.thread");
+  await page.waitForSelector("svg g.node.thread", { state: "attached" });
   const fab = page.locator("#voice-fab");
   // Closed panel: floating, inside the screen and the safe area.
   let b = await fab.boundingBox();

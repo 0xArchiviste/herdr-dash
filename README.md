@@ -137,8 +137,9 @@ always through `herdr-projects` and its safety checks.
   → floating). A dock holds any number, as tabs or a resizable split; drag a
   tab or pane to reorder it, out to float it, or into another dock;
   `Alt+]` / `Alt+[` step through tabs. Order, docks and the tray's place are
-  kept across reloads. On a phone windows are full-width sheets, one at a
-  time; docked ones are tabs of one sheet. **Minimise all** in the tray (or
+  kept across reloads. On a phone windows are full-screen sheets with a
+  Back button, one at a time; docked ones are tabs of one sheet; More lists
+  them all (phones have no tray). **Minimise all** in the tray (or
   its list, or `Alt+Shift+M`) hides every window, dock and the side panel
   so the graph gets the whole screen; **Restore all** brings back the same
   layout, also after a reload. New permission prompts still pop up.
@@ -235,13 +236,25 @@ Use **Fit graph** to bring the visible projects back into view after panning or 
 ### Works on your phone
 
 <p>
-  <img src="docs/screenshots/phone-overview.png" alt="Phone: overview graph" width="300">
+  <img src="docs/screenshots/phone-overview.png" alt="Phone: the Needs you tab, what waits on you first" width="240">
   &nbsp;
-  <img src="docs/screenshots/phone-panel.png" alt="Phone: a blocked thread's panel with quick replies" width="300">
+  <img src="docs/screenshots/phone-prompt.png" alt="Phone: a permission prompt answered with big buttons" width="240">
+  &nbsp;
+  <img src="docs/screenshots/phone-panel.png" alt="Phone: a blocked thread's panel, its prompt and chat first" width="240">
 </p>
 
-Same page, laid out for a narrow screen: status names stay visible, the queue
-scrolls above the graph, and the detail panel slides up from the bottom. Answer a stuck agent from the couch.
+On a phone (700 px wide or less) the page shows one view at a time, picked
+from a tab bar at the bottom, in thumb reach: **Needs you** (the home tab:
+what waits on you, most urgent first, each prompt with an **Answer** button),
+**Threads** (every thread by project, its state in words), **Map** (the
+graph, only drawn here), **Decisions**, and **More** (search and filters,
+System and usage, Master, Memory, Routing, Night mode and its log, help, the
+open windows). The header is one row. A thread, a coordinator or a window
+opens as a full-screen sheet with **Back**; its input box stays above the
+on-screen keyboard. Every control is at least 44 px, fields use 16 px text
+(no zoom on focus), and the safe areas are respected. Prompt windows do not
+open by themselves on a phone. Tablets and desktops keep the full page.
+Answer a stuck agent from the couch.
 
 ## Try it in 30 seconds
 

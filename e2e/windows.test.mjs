@@ -77,7 +77,7 @@ async function open(opts = {}) {
   page.errors = [];
   page.on("pageerror", (e) => page.errors.push(e.message));
   await page.goto(url + "/");
-  await page.waitForSelector("svg g.node.thread");
+  await page.waitForSelector("svg g.node.thread", { state: "attached" });
   return page;
 }
 const win = (page, id) => page.locator(`.hwin[data-win="${id}"]`);
@@ -223,7 +223,7 @@ test("dialogs: one window per waiting agent, front on click, drag, close, Esc, n
   assert.deepEqual([again.x, again.y], [placed.x, placed.y]);
   // And after a reload too.
   await page.reload();
-  await page.waitForSelector("svg g.node.thread");
+  await page.waitForSelector("svg g.node.thread", { state: "attached" });
   await page.locator('#needs .chip-answer[data-key="alpha/t-0002"]').click();
   await a.waitFor();
   const reloaded = await box(page, "prompt:alpha/t-0002");
@@ -341,8 +341,9 @@ test("phone: windows are full-width sheets, touch drag does nothing harmful", as
   await waitFor(async () => (await promptOf("alpha/t-0002"))?.title === "Bash command", 8000);
   const page = await open({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   const a = win(page, "prompt:alpha/t-0002");
-  // One sheet shows at a time; the tray brings the other forward.
-  await page.locator('#win-tray .wt-item[data-win="prompt:alpha/t-0002"]').tap();
+  // Phones open no prompt window by themselves: the strip's Answer does.
+  assert.equal(await a.count(), 0);
+  await page.locator('#needs .chip-answer[data-key="alpha/t-0002"]').tap();
   await a.waitFor();
   assert.equal(await page.locator(".hwin:not(.min):not(.behind)").count(), 1, "one sheet shown");
   const b = await box(page, "prompt:alpha/t-0002");

@@ -57,7 +57,7 @@ async function open(c = ctx) {
   page.errors = [];
   page.on("pageerror", (e) => page.errors.push(e.message));
   await page.goto(url + "/");
-  await page.waitForSelector("svg g.node.thread");
+  await page.waitForSelector("svg g.node.thread", { state: "attached" });
   return page;
 }
 const rect = (loc) => loc.evaluate((e) => { const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height, r: r.right, b: r.bottom }; });
@@ -323,7 +323,7 @@ test("phone: windows stay sheets, with no handles", async () => {
   // A size saved on a desktop does not reach the phone's sheet.
   await page.evaluate((id) => localStorage.setItem("hd-win-pos", JSON.stringify({ [id]: { x: 10, y: 10, w: 300, h: 200 } })), "thread:" + key);
   await page.reload();
-  await page.waitForSelector("svg g.node.thread");
+  await page.waitForSelector("svg g.node.thread", { state: "attached" });
   const win = await threadWin(page);
   const r = await rect(win);
   assert.ok(near(r.x, 0) && near(r.w, 390), `a full-width sheet ${JSON.stringify(r)}`);

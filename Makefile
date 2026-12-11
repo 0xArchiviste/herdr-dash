@@ -28,6 +28,7 @@ vet:
 	node --check static/opener.js
 	node --check static/night.js
 	node --check static/decisions.js
+	node --check static/mobile.js
 
 test:
 	go test ./...

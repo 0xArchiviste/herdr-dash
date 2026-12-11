@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { artifacts, freePort, startServer, waitFor } from './helpers.mjs';
+import { artifacts, freePort, startServer, waitFor, phoneTab } from './helpers.mjs';
 
 let server, browser, base;
 before(async () => {
@@ -31,15 +31,18 @@ test('readable triage and recoverable graph at desktop, tablet and phone widths'
       assert.equal(await head.locator('.lbl').isVisible(), true);
       assert.ok((await head.getAttribute('aria-label'))?.length);
     }
-    const statusFilter = page.locator('#legend button').first();
+    // Phones show one view at a time (mobile.js): `go` picks the tab, a no-op wider.
+    const go = (v) => (name === 'mobile' ? phoneTab(page, v) : null);
+    const statusFilter = page.locator(name === 'mobile' ? '#m-tabs .m-tab' : '#legend button').first();
     await statusFilter.focus();
     assert.equal(await statusFilter.evaluate(e => getComputedStyle(e).outlineStyle), 'solid');
     const measure = await page.evaluate(() => {
-      const needs = document.querySelector('#needs'), stage = document.querySelector('#stage');
-      return { viewport: innerWidth, pageWidth: document.documentElement.scrollWidth,
-        queueWidth: needs.clientWidth, queueContent: needs.scrollWidth,
-        graphHeight: stage.clientHeight, graphWidth: stage.clientWidth };
+      const needs = document.querySelector('#needs');
+      return { viewport: innerWidth, pageWidth: document.documentElement.scrollWidth, queueWidth: needs.clientWidth, queueContent: needs.scrollWidth };
     });
+    await go('map');
+    Object.assign(measure, await page.evaluate(() => { const stage = document.querySelector('#stage'); return { graphHeight: stage.clientHeight, graphWidth: stage.clientWidth }; }));
+    await go('needs');
     assert.ok(measure.pageWidth <= width, JSON.stringify(measure));
     assert.ok(measure.queueContent <= measure.queueWidth + 1, JSON.stringify(measure));
     assert.ok(measure.graphHeight >= 240 && measure.graphWidth >= 280, JSON.stringify(measure));
@@ -50,14 +53,18 @@ test('readable triage and recoverable graph at desktop, tablet and phone widths'
     assert.equal(await lastItem.getAttribute('aria-pressed'), 'true');
     await page.locator('#select-mode').click();
     await page.locator('#needs').evaluate(e => { e.scrollTop = 0; });
+    await go('more');
     await page.selectOption('#f-state', 'blocked');
     assert.equal(await page.locator('#legend button.active').getAttribute('aria-pressed'), 'true');
     await page.locator('#f-search').fill('no-such-thread');
+    await go('map');
     await page.locator('#graph-empty').waitFor({ state: 'visible' });
+    await go('more');
     await page.locator('#reset-filters').click();
     assert.equal(await page.locator('#f-state').inputValue(), '');
     assert.equal(await page.locator('#f-search').inputValue(), '');
     assert.equal(await page.locator('#graph-empty').isVisible(), false);
+    await go('map');
     await page.waitForSelector('.node.thread');
     await page.locator('#graph').hover();
     await page.mouse.wheel(0, -400);
@@ -71,9 +78,11 @@ test('readable triage and recoverable graph at desktop, tablet and phone widths'
     }));
     await page.waitForTimeout(1200); // let the force layout settle before the review artifact
     await page.screenshot({ path: join(artifacts, `taste-${name}.png`) });
+    await go('needs');
     await page.locator('#needs .chip').first().click();
     await page.waitForSelector('#panel.open');
     await page.locator('#close').click();
+    await go('more');
     await page.locator('#search-mode').click();
     await page.locator('#f-search').fill('approval');
     await page.locator('#reset-filters').click();

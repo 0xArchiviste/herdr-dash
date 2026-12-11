@@ -80,7 +80,7 @@ async function openPage({ pref, viewport = { width: 1440, height: 900 }, ...opts
   page.errors = [];
   page.on("pageerror", (e) => page.errors.push(e.message));
   await page.goto(url + "/");
-  await page.waitForSelector("svg g.node.thread");
+  await page.waitForSelector("svg g.node.thread", { state: "attached" });
   return page;
 }
 const win = (page, key) => page.locator(`.hwin[data-win="thread:${key}"]`);
@@ -192,7 +192,7 @@ test("the default is kept, and the menu and ⚙ agree (O4)", async () => {
   assert.equal(await page.evaluate(() => localStorage.getItem("hd-open-mode")), "panel");
 
   await page.reload();
-  await page.waitForSelector("svg g.node.thread");
+  await page.waitForSelector("svg g.node.thread", { state: "attached" });
   await coordPanel(page);
   assert.match(await card(page).locator(".tv-open").getAttribute("title"), /panel/i);
   await card(page).locator(".tv-open").click();

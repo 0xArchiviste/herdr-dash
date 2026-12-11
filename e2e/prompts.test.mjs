@@ -415,7 +415,7 @@ test("phone: the card fits", async () => {
   show("w1B:p1", "claude-edit.txt");
   const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   await page.goto(url + "/");
-  await page.waitForSelector("svg g.node.thread");
+  await page.waitForSelector("svg g.node.thread", { state: "attached" }); // phones: the graph is on the Map tab
   await page.evaluate(() => window.hd.select("alpha/t-0002"));
   await page.waitForSelector("#prompt-card:not([hidden]) .pc-opt");
   const over = await page.evaluate(() => [...document.querySelectorAll("#prompt-card, #prompt-card *")].filter((e) => e.getBoundingClientRect().right > innerWidth + 1).length);

@@ -26,7 +26,7 @@ import { mkdtempSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright";
-import { artifacts, freePort, startServer, waitFor } from "./helpers.mjs";
+import { artifacts, freePort, startServer, waitFor, phoneTab } from "./helpers.mjs";
 
 mkdirSync(artifacts, { recursive: true });
 const tmp = mkdtempSync(join(tmpdir(), "herdr-dash-focusnav-"));
@@ -265,9 +265,15 @@ test("phone: tap goes, long-press removes", async () => {
   const [a, b, c] = slugs();
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   const page = await ctx.newPage();
-  await openAt(page, [a, b, c].slice(0, 2));
+  // Phones: the chips live in More; a tap goes to the Map tab, framed there.
+  await page.goto(base + "/?focus=" + [a, b].join(","));
+  await page.waitForSelector("#graph g.node.thread", { state: "attached" });
+  await phoneTab(page, "map");
+  await settle(page);
+  await phoneTab(page, "more");
   const start = await view(page);
   await page.tap(`#focus-chips .fchip[data-slug="${b}"] .fgo`);
+  await page.waitForFunction(() => document.body.dataset.mtab === "map");
   await waitFor(async () => (await view(page)) !== start, 3000);
   await settle(page, "phone tap");
   await expectInView(page, b, "phone tap");
@@ -277,6 +283,7 @@ test("phone: tap goes, long-press removes", async () => {
   await page.screenshot({ path: join(artifacts, "focus-nav-phone.png") });
 
   const v = await view(page);
+  await phoneTab(page, "more");
   const go = page.locator(`#focus-chips .fchip[data-slug="${a}"] .fgo`);
   await go.dispatchEvent("pointerdown", { pointerType: "touch", isPrimary: true, button: 0 });
   await page.waitForTimeout(800);
