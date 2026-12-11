@@ -125,7 +125,7 @@
 
   /* ---- Controls: 44px targets, 16px text in fields. */
   :is(#workspace, #m-tabs, #win-layer, #panel, #dlg, #proj-picker, #agent-picker, #sys-pop, #usage-pop, #voice-help, #voice-settings, #night-banner, #open-menu)
-    :is(.tbtn, .fbtn, select, button.st-btn, .linkbtn, .jump button, .ponly, .pgo, .ho-item, .ho-remember, .more, .sysc, .projlink, .tw-tab, .tw-mode-btn, .wd-tab, .wd-x, .wd-collapse) {
+    :is(.tbtn, .fbtn, select, button.st-btn, .linkbtn, .jump button, .ponly, .pgo, .ho-item, .ho-remember, .more, .sysc, .projlink, .tw-tab, .tw-mode-btn, .wd-tab, .wd-collapse) {
     min-height: 44px; min-width: 44px; box-sizing: border-box; }
   :is(.st-btn, .linkbtn, .jump button, .more, .projlink, .tw-tab, .ponly, .pgo, .ho-item, .ho-remember, .wd-tab) { display: inline-flex; align-items: center; justify-content: center; }
   /* Every button in a sheet, whatever its own size: 44px. */
@@ -183,6 +183,9 @@
   .thread-win .chat-row { position: sticky; bottom: calc(-12px - env(safe-area-inset-bottom)); z-index: 2; background: var(--black); padding: 8px 0 calc(12px + env(safe-area-inset-bottom)); margin: 0; }
   .thread-win .tw-mode-btn { font-size: 14px; padding: 0 14px; }
   .wdock[data-side="sheet"] { top: var(--vvt, 0px); bottom: auto; height: var(--m-sheet-h); border-radius: 0; border-top: 0; }
+  .wdock[data-side="sheet"] .wd-tabs { max-height: none; overflow: visible; } /* 44px tabs: every row shows, none scrolled out of reach */
+  /* A tab only switches: Back closes the window in front, so no × to hit by mistake. */
+  .wdock[data-side="sheet"] .wd-x { display: none; }
   #win-layer.sheet #win-tray { display: none !important; }
   .pw-tools { flex-wrap: wrap; }
   .pw-tools .tbtn { flex: 1 1 auto; }

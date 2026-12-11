@@ -275,6 +275,8 @@ test("phone: tabs and the open sheet survive turning the phone; back to desktop 
   assert.notEqual(await page.locator("#stage").evaluate((e) => getComputedStyle(e).display), "none", "the map is back");
   await page.setViewportSize({ width: 390, height: 844 });
   await page.locator("#m-tabs").waitFor();
+  // The CSS shows the bar at once; the media-query listener sets the tab just after.
+  await waitFor(async () => (await page.locator("body").getAttribute("data-mtab")) === "map", 3000).catch(() => {});
   assert.equal(await page.locator("body").getAttribute("data-mtab"), "map", "the tab is kept");
   await page.context().close();
 });
@@ -283,8 +285,7 @@ test("phone: tabs and the open sheet survive turning the phone; back to desktop 
 // layer, pixel for pixel (live numbers and the moving graph masked; time fixed).
 for (const [w, h] of [[1440, 900], [768, 1024]]) {
   test(`desktop ${w}x${h} unchanged by the phone layer`, async () => {
-    const shots = [];
-    for (const block of [true, false]) {
+    async function shot(block) {
       const ctx = await browser.newContext({ viewport: { width: w, height: h }, reducedMotion: "reduce" });
       const page = await ctx.newPage();
       await page.clock.setFixedTime(new Date("2026-12-10T12:00:00Z"));
@@ -297,10 +298,16 @@ for (const [w, h] of [[1440, 900], [768, 1024]]) {
       await page.evaluate(() => { for (const id of window.HDWin?.list() || []) window.HDWin.close(id); });
       await page.waitForTimeout(300);
       assert.equal(await page.locator("#m-tabs:visible, #m-more:visible, #m-threads:visible").count(), 0, "no phone UI");
-      shots.push(await page.screenshot({ mask: [page.locator("#graph"), page.locator("#sys"), page.locator("#usage"), page.locator("#updated"), page.locator("#toasts")] }));
-      if (!block) writeFileSync(join(artifacts, `mobile-desktop-${w}.png`), shots[1]);
+      const png = await page.screenshot({ mask: [page.locator("#graph"), page.locator("#sys"), page.locator("#usage"), page.locator("#updated"), page.locator("#toasts")] });
+      writeFileSync(join(artifacts, `mobile-desktop-${w}${block ? "-without-phone-layer" : ""}.png`), png);
       await ctx.close();
+      return png;
     }
-    assert.ok(shots[0].equals(shots[1]), `the ${w}px page differs with the phone layer`);
+    // The two loads are a moment apart, and the stub server's data can move
+    // in between: take the pair again, up to three times. A phone rule that
+    // leaks into this width differs every time, so it still fails.
+    let same = false;
+    for (let i = 0; i < 3 && !same; i++) same = (await shot(true)).equals(await shot(false));
+    assert.ok(same, `the ${w}px page differs with the phone layer (see artifacts/mobile-desktop-${w}*.png)`);
   });
 }

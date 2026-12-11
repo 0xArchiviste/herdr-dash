@@ -336,7 +336,8 @@ test("phone: docked windows are tabs of one full-width sheet", async () => {
   await page.screenshot({ path: join(artifacts, "dock-phone.png") });
   // Another tab switches the sheet.
   await page.locator(`.wd-tab[data-win="${docked[0]}"]`).tap();
-  assert.ok(await page.locator(`.wdock[data-side="sheet"] .hwin[data-win="${docked[0]}"]`).isVisible());
+  await page.locator(`.wdock[data-side="sheet"] .hwin[data-win="${docked[0]}"]`).waitFor({ timeout: 3000 });
+  assert.equal(await page.locator(".hwin").count(), 10, "a tap on a tab closes nothing");
   assert.deepEqual(page.errors, []);
   await phone.close();
 });

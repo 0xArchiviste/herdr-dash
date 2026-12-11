@@ -304,7 +304,13 @@
     const n = selected && nodes.get(selected);
     if (n) svg.transition().duration(motionMs(500)).call(zoom.translateTo, n.x, n.y);
   }
+  let stageShown = true;
   new ResizeObserver(() => {
+    const r = $("#stage").getBoundingClientRect(), shown = r.width > 0 && r.height > 0;
+    // Shown again after being hidden: text measured while hidden was 0, so
+    // render once more to measure the names and place the labels.
+    if (shown && !stageShown) requestAnimationFrame(() => render());
+    stageShown = shown;
     size();
     clearTimeout(refitTimer);
     refitTimer = setTimeout(refit, 120);
@@ -483,14 +489,22 @@
     hlabelSel = hlabelG.selectAll("text.name").data(want.filter((d) => d.hub), (d) => d.id)
       .join((enter) => enter.append("text").attr("class", "name").attr("text-anchor", "middle"))
       .attr("data-key", (d) => d.id)
-      .each(function (d) { if (this.textContent !== d.p.name || d.lw == null) { this.textContent = d.p.name; d.lw = this.getComputedTextLength() / 2; moved = true; } });
+      .each(function (d) {
+        if (this.textContent !== d.p.name || d.lw == null) {
+          this.textContent = d.p.name;
+          // A hidden graph (the phone's Map tab closed) measures 0: measure again once shown.
+          const w = this.getComputedTextLength();
+          d.lw = w ? w / 2 : null;
+          if (w) moved = true;
+        }
+      });
     hlabelSel.classed("faded", (d) => d.faded);
     tlabelSel = tlabelG.selectAll("text.label").data(want.filter((d) => !d.hub), (d) => d.id)
       .join((enter) => enter.append("text").attr("class", "label off").attr("text-anchor", "middle"))
       .attr("data-key", (d) => d.id)
       // Measuring text forces a layout: only for labels whose text changed.
       .classed("faded", (d) => d.faded)
-      .each(function (d) { const s = trunc(d.t.title, 34); if (this.textContent !== s || d.tw == null) { this.textContent = s; d.tw = this.getComputedTextLength(); } });
+      .each(function (d) { const s = trunc(d.t.title, 34); if (this.textContent !== s || d.tw == null) { this.textContent = s; d.tw = this.getComputedTextLength() || null; } });
 
     if (!moved) { placeLabels(); return; }
     want.forEach((n) => (n.placedR = n.r));
